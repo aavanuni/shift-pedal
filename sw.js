@@ -1,4 +1,4 @@
-const CACHE_NAME = 'shift-pedal-v3';
+const CACHE_NAME = 'shift-pedal-v4';
 const FILES_TO_CACHE = [
   './',
   './xlsx.full.min.js',
@@ -31,8 +31,10 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     fetch(event.request)
       .then((res) => {
-        const clone = res.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+        if (res && res.ok) {
+          const clone = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+        }
         return res;
       })
       .catch(() => caches.match(event.request))
