@@ -1,10 +1,12 @@
 {
-  "name": "SHIFT-AMP PRO — Смены и Сметы",
+  "name": "SHIFT-AMP PRO",
   "short_name": "SHIFT-AMP",
-  "start_url": "./index.html",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
-  "background_color": "#16181A",
-  "theme_color": "#88C9C3",
+  "background_color": "#09090B",
+  "theme_color": "#09090B",
+  "orientation": "portrait-primary",
   "icons": [
     {
       "src": "./icon-512.png",
