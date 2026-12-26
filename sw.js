@@ -1,14 +1,14 @@
-const CACHE_NAME = 'shift-pedal-v8';
+const CACHE_NAME = 'shift-pedal-v9';
 const ASSETS = [
   './',
   './index.html',
-  './style.css',
-  './calc.js',
-  './db.js',
-  './app.js',
-  './manifest.json',
+  './style.css?v=1.2.1',
+  './calc.js?v=1.2.1',
+  './db.js?v=1.2.1',
+  './app.js?v=1.2.1',
+  './manifest.json?v=1.2.1',
   './icon-512.png',
-  './xlsx.full.min.js'
+  './xlsx.full.min.js?v=1.2.1'
 ];
 
 self.addEventListener('install', (event) => {

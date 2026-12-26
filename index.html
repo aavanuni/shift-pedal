@@ -7,9 +7,9 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>SHIFT-AMP PRO — Смены и Сметы</title>
-  <link rel="manifest" href="./manifest.json" />
+  <link rel="manifest" href="./manifest.json?v=1.2.1" />
   <link rel="apple-touch-icon" href="./icon-512.png" />
-  <link rel="stylesheet" href="./style.css" />
+  <link rel="stylesheet" href="./style.css?v=1.2.1" />
 </head>
 <body>
   <div class="pedal-chassis">
@@ -22,10 +22,10 @@
         </div>
       </div>
       <nav class="nav-tabs">
-        <button class="tab-btn active" data-tab="diary">Дневник</button>
-        <button class="tab-btn" data-tab="people">Персонал</button>
-        <button class="tab-btn" data-tab="price">Прайс</button>
-        <button class="tab-btn" data-tab="backup"><span class="led-dot warn-led" id="backupLed"></span> Бэкап</button>
+        <button type="button" class="tab-btn active" data-tab="diary">Дневник</button>
+        <button type="button" class="tab-btn" data-tab="people">Персонал</button>
+        <button type="button" class="tab-btn" data-tab="price">Прайс</button>
+        <button type="button" class="tab-btn" data-tab="backup"><span class="led-dot warn-led" id="backupLed"></span> Бэкап</button>
       </nav>
     </header>
 
@@ -34,8 +34,8 @@
         <div class="project-row">
           <select id="projectSelect" title="Выбор проекта"></select>
           <input type="text" id="newProjectInput" placeholder="Новый проект..." />
-          <button class="metal-btn accent" id="createProjectBtn">+ Проект</button>
-          <button class="metal-btn" id="exportExcelBtn">Excel (.xlsx)</button>
+          <button type="button" class="metal-btn accent" id="createProjectBtn">+ Проект</button>
+          <button type="button" class="metal-btn" id="exportExcelBtn">Excel (.xlsx)</button>
         </div>
 
         <div class="switches-rack">
@@ -82,9 +82,9 @@
           </label>
           <label class="comment-col-grow">
             <span>Комментарий / Объект:</span>
-            <input type="text" id="shiftComment" placeholder="Павильон, локация, комментарий..." />
+            <input type="text" id="shiftComment" placeholder="Павильон, локация..." />
           </label>
-          <button type="button" class="metal-btn" id="copyPrevDayBtn">Скопировать состав прошлой смены</button>
+          <button type="button" class="metal-btn copy-day-btn" id="copyPrevDayBtn">Скопировать состав прошлой смены</button>
         </div>
 
         <div class="search-person-box" id="personSearchBox">
@@ -103,21 +103,21 @@
         <div class="toggles-3-row">
           <div class="toggle-unit">
             <span class="silk-label light">Формат</span>
-            <div class="toggle-group" id="formatSwitch">
+            <div class="toggle-group vertical-pair" id="formatSwitch">
               <button type="button" data-val="ad" class="active">Реклама</button>
               <button type="button" data-val="cinema">Кино</button>
             </div>
           </div>
           <div class="toggle-unit" id="timeOfDayUnit">
             <span class="silk-label light">Время суток</span>
-            <div class="toggle-group" id="timeOfDaySwitch">
+            <div class="toggle-group vertical-pair" id="timeOfDaySwitch">
               <button type="button" data-val="day" class="active">День</button>
               <button type="button" data-val="night">Ночь</button>
             </div>
           </div>
           <div class="toggle-unit">
             <span class="silk-label light">Тип дня</span>
-            <div class="toggle-group" id="dayTypeSwitch">
+            <div class="toggle-group vertical-pair" id="dayTypeSwitch">
               <button type="button" data-val="shift" class="active">Смена</button>
               <button type="button" data-val="scout">Скаут</button>
             </div>
@@ -300,9 +300,9 @@
     </section>
   </div>
 
-  <script src="./xlsx.full.min.js"></script>
-  <script src="./db.js"></script>
-  <script src="./calc.js"></script>
-  <script src="./app.js"></script>
+  <script src="./xlsx.full.min.js?v=1.2.1"></script>
+  <script src="./db.js?v=1.2.1"></script>
+  <script src="./calc.js?v=1.2.1"></script>
+  <script src="./app.js?v=1.2.1"></script>
 </body>
 </html>
