@@ -29,48 +29,48 @@
       </nav>
     </header>
 
-    <section class="yyz-faceplate">
-      <div class="project-row">
-        <select id="projectSelect" title="Выбор проекта"></select>
-        <input type="text" id="newProjectInput" placeholder="Новый проект..." />
-        <button class="metal-btn accent" id="createProjectBtn">+ Проект</button>
-        <button class="metal-btn" id="exportExcelBtn">Excel (.xlsx)</button>
-      </div>
-
-      <div class="switches-rack">
-        <div class="switch-unit">
-          <span class="silk-label">Обеды</span>
-          <div class="toggle-group" id="lunchModeSwitch">
-            <button type="button" data-val="modest" class="active">Скромный</button>
-            <button type="button" data-val="greedy">Жадный</button>
-            <button type="button" data-val="supergreedy">Алчный</button>
-          </div>
-        </div>
-
-        <div class="switch-unit">
-          <span class="silk-label">Округление</span>
-          <div class="toggle-group" id="roundModeSwitch">
-            <button type="button" data-val="0.5" class="active">0,5 ч</button>
-            <button type="button" data-val="1">1 ч</button>
-          </div>
-        </div>
-
-        <div class="switch-unit">
-          <span class="silk-label">Разрыв</span>
-          <div class="toggle-group" id="gapToggleSwitch">
-            <button type="button" data-val="off" class="active">Без</button>
-            <button type="button" data-val="on">Выбрать</button>
-          </div>
-          <div class="custom-gap-box hidden" id="customGapBox">
-            <input type="range" id="customGapRange" class="mixer-fader" min="0" max="20" step="0.5" value="10" />
-            <input type="number" id="customGapInput" min="0" max="20" step="0.5" value="10" class="gap-num-input" />
-            <span>ч</span>
-          </div>
-        </div>
-      </div>
-    </section>
-
     <main id="tab-diary" class="tab-panel active">
+      <section class="yyz-faceplate">
+        <div class="project-row">
+          <select id="projectSelect" title="Выбор проекта"></select>
+          <input type="text" id="newProjectInput" placeholder="Новый проект..." />
+          <button class="metal-btn accent" id="createProjectBtn">+ Проект</button>
+          <button class="metal-btn" id="exportExcelBtn">Excel (.xlsx)</button>
+        </div>
+
+        <div class="switches-rack">
+          <div class="switch-unit">
+            <span class="silk-label">Обеды</span>
+            <div class="toggle-group" id="lunchModeSwitch">
+              <button type="button" data-val="modest" class="active">Скромный</button>
+              <button type="button" data-val="greedy">Жадный</button>
+              <button type="button" data-val="supergreedy">Алчный</button>
+            </div>
+          </div>
+
+          <div class="switch-unit">
+            <span class="silk-label">Округление</span>
+            <div class="toggle-group" id="roundModeSwitch">
+              <button type="button" data-val="0.5" class="active">0,5 ч</button>
+              <button type="button" data-val="1">1 ч</button>
+            </div>
+          </div>
+
+          <div class="switch-unit">
+            <span class="silk-label">Разрыв</span>
+            <div class="toggle-group" id="gapToggleSwitch">
+              <button type="button" data-val="off" class="active">Без</button>
+              <button type="button" data-val="on">Выбрать</button>
+            </div>
+            <div class="custom-gap-box hidden" id="customGapBox">
+              <input type="range" id="customGapRange" class="mixer-fader" min="0" max="20" step="0.5" value="10" />
+              <input type="number" id="customGapInput" min="0" max="20" step="0.5" value="10" class="gap-num-input" />
+              <span>ч</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section class="rack-module">
         <div class="date-controls">
           <label class="date-col-compact">
@@ -123,6 +123,7 @@
             </div>
           </div>
         </div>
+
         <div class="time-pot-row">
           <div class="time-inputs-plus24">
             <label>Начало <input type="time" id="startTime" value="09:00" /></label>
