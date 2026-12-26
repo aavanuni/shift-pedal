@@ -1,4 +1,4 @@
-const CACHE_NAME = 'shift-pedal-v6';
+const CACHE_NAME = 'shift-pedal-v7';
 const FILES_TO_CACHE = [
   './',
   './xlsx.full.min.js',

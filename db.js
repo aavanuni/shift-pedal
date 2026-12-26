@@ -65,6 +65,10 @@ const ShiftDB = {
     } catch (e) {}
   },
 
+  getActiveProject() {
+    return this.state.projects[this.state.activeProjectId] || Object.values(this.state.projects)[0];
+  },
+
   getPersonRates(person) {
     if (person.useCustomRates && person.customRates) return person.customRates;
     return this.state.roles.find(r => r.id === person.roleId) || this.state.roles[0];
@@ -110,3 +114,4 @@ const ShiftDB = {
     this.save(false);
   }
 };
+
