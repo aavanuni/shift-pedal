@@ -37,13 +37,18 @@ const ShiftDB = {
   },
 
   load() {
-    let raw = localStorage.getItem(this.KEY_PRIMARY) || localStorage.getItem(this.KEY_SHADOW);
+    let raw = null;
+    try {
+      raw = localStorage.getItem(this.KEY_PRIMARY) || localStorage.getItem(this.KEY_SHADOW);
+    } catch (e) {}
+
     if (!raw) {
       this.state = this.createDefaultState();
       this.save(false);
     } else {
       try {
-        this.state = JSON.parse(raw);
+        const parsed = JSON.parse(raw);
+        this.state = (parsed && parsed.projects && parsed.roles) ? parsed : this.createDefaultState();
       } catch (e) {
         this.state = this.createDefaultState();
       }
@@ -53,13 +58,11 @@ const ShiftDB = {
 
   save(markDirty = true) {
     if (markDirty) this.state.dirtyBackup = true;
-    const json = JSON.stringify(this.state);
-    localStorage.setItem(this.KEY_PRIMARY, json);
-    localStorage.setItem(this.KEY_SHADOW, json);
-  },
-
-  getActiveProject() {
-    return this.state.projects[this.state.activeProjectId] || Object.values(this.state.projects)[0];
+    try {
+      const json = JSON.stringify(this.state);
+      localStorage.setItem(this.KEY_PRIMARY, json);
+      localStorage.setItem(this.KEY_SHADOW, json);
+    } catch (e) {}
   },
 
   getPersonRates(person) {

@@ -33,17 +33,21 @@ const App = {
     }
   },
 
-  async requestPersistence() {
-    const el = document.getElementById('storageStatusText');
-    if (navigator.storage && navigator.storage.persist) {
-      const granted = await navigator.storage.persist();
-      el.textContent = granted
-        ? 'Защита памяти браузера активна (Persistent Storage включён) + работает двойная теневая копия.'
-        : 'Работает двойная теневая копия в памяти браузера. Рекомендуем регулярно скачивать файл бэкапа.';
-    } else {
-      el.textContent = 'Работает двойная теневая копия в памяти браузера.';
-    }
+    async requestPersistence() {
+    try {
+      const el = document.getElementById('storageStatusText');
+      if (!el) return;
+      if (navigator.storage && navigator.storage.persist) {
+        const granted = await navigator.storage.persist();
+        el.textContent = granted
+          ? 'Защита памяти браузера активна (Persistent Storage включён) + работает двойная теневая копия.'
+          : 'Работает двойная теневая копия в памяти браузера. Рекомендуем регулярно скачивать файл бэкапа.';
+      } else {
+        el.textContent = 'Работает двойная теневая копия в памяти браузера.';
+      }
+    } catch (e) {}
   },
+
 
   initTabs() {
     document.querySelectorAll('.tab-btn').forEach(btn => {
@@ -746,4 +750,8 @@ const App = {
   }
 };
 
-window.addEventListener('DOMContentLoaded', () => App.init());
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', () => App.init());
+} else {
+  App.init();
+}
