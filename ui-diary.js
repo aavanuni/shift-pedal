@@ -1,6 +1,7 @@
 const DiaryUI = {
   formCollapsed: false,
   expandedDates: new Set(),
+  collapsedDates: new Set(),
   expandAllDays: false,
 
   filterPerson: 'all',
@@ -112,6 +113,9 @@ const DiaryUI = {
     if (expAllBtn) {
       expAllBtn.onclick = () => {
         this.expandAllDays = !this.expandAllDays;
+        if (!this.expandAllDays) {
+          this.collapsedDates.clear();
+        }
         expAllBtn.textContent = this.expandAllDays ? 'Свернуть прошлые' : 'Развернуть все';
         this.render();
       };
@@ -214,10 +218,19 @@ const DiaryUI = {
     btn.textContent = active ? `Excel (фильтр: ${filteredCount})` : 'Excel (.xlsx)';
   },
 
-  toggleDay(dateStr) {
-    if (this.expandedDates.has(dateStr)) {
+  isDayOpen(dateStr, defaultOpenDate) {
+    if (this.expandAllDays || this.isFilterActive()) return true;
+    if (this.collapsedDates.has(dateStr)) return false;
+    return dateStr === defaultOpenDate || this.expandedDates.has(dateStr);
+  },
+
+  toggleDay(dateStr, defaultOpenDate = '') {
+    const currentlyOpen = this.isDayOpen(dateStr, defaultOpenDate);
+    if (currentlyOpen) {
       this.expandedDates.delete(dateStr);
+      this.collapsedDates.add(dateStr);
     } else {
+      this.collapsedDates.delete(dateStr);
       this.expandedDates.add(dateStr);
     }
     this.render();
@@ -346,14 +359,10 @@ const DiaryUI = {
 
     const blocksHtml = datesList.map(dateStr => {
       const group = groupsMap.get(dateStr);
-      const isOpen =
-        this.expandAllDays ||
-        this.isFilterActive() ||
-        dateStr === defaultOpenDate ||
-        this.expandedDates.has(dateStr);
+      const isOpen = this.isDayOpen(dateStr, defaultOpenDate);
 
       const headerHtml = `
-        <div class="day-accordion-header ${isOpen ? 'open' : ''}" onclick="DiaryUI.toggleDay('${dateStr}')">
+        <div class="day-accordion-header ${isOpen ? 'open' : ''}" onclick="DiaryUI.toggleDay('${dateStr}', '${defaultOpenDate}')">
           <div class="day-acc-left">
             <span class="day-acc-arrow">${isOpen ? '▾' : '▸'}</span>
             <b>${App.formatDateEU(dateStr)}</b>
