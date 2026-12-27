@@ -4,7 +4,7 @@ const ShiftDB = {
   KEY_PRE_V13_BACKUP: 'shift_amp_backup_pre_v1_3',
   KEY_UNDO_SESSION: 'shift_amp_undo_v131',
   KEY_REDO_SESSION: 'shift_amp_redo_v131',
-  MAX_HISTORY: 10,
+  MAX_HISTORY: 6,
 
   undoStack: [],
   redoStack: [],
@@ -63,7 +63,7 @@ const ShiftDB = {
     };
   },
 
-  // --- ИСТОРИЯ ДЕЙСТВИЙ (UNDO / REDO, 10 СЛЕПКОВ В SESSIONSTORAGE) ---
+  // --- ИСТОРИЯ ДЕЙСТВИЙ (UNDO / REDO В RAM + SESSIONSTORAGE С АВТООЧИСТКОЙ) ---
   loadHistoryFromSession() {
     try {
       const u = sessionStorage.getItem(this.KEY_UNDO_SESSION);
@@ -81,16 +81,10 @@ const ShiftDB = {
       sessionStorage.setItem(this.KEY_UNDO_SESSION, JSON.stringify(this.undoStack));
       sessionStorage.setItem(this.KEY_REDO_SESSION, JSON.stringify(this.redoStack));
     } catch (e) {
-      while (this.undoStack.length > 1) {
-        this.undoStack.shift();
-        try {
-          sessionStorage.setItem(this.KEY_UNDO_SESSION, JSON.stringify(this.undoStack));
-          sessionStorage.setItem(this.KEY_REDO_SESSION, JSON.stringify(this.redoStack));
-          return;
-        } catch (err) {}
-      }
-      this.undoStack = [];
-      this.redoStack = [];
+      try {
+        sessionStorage.removeItem(this.KEY_UNDO_SESSION);
+        sessionStorage.removeItem(this.KEY_REDO_SESSION);
+      } catch (err) {}
     }
   },
 
@@ -163,7 +157,7 @@ const ShiftDB = {
     }
   },
 
-  // Мягкая миграция старых проектов и .json-бэкапов без потери смен и зарплат
+  // Мягкая миграция старых проектов и .json-бэкапов + автопересчёт цепочки смен
   migrateState(parsed) {
     if (!parsed || typeof parsed !== 'object' || !parsed.projects || typeof parsed.projects !== 'object') {
       return this.createDefaultState();
@@ -224,7 +218,23 @@ const ShiftDB = {
     }
 
     parsed.version = '1.3.1';
+    this.state = parsed;
+
+    if (typeof ShiftCalc !== 'undefined') {
+      Object.keys(parsed.projects).forEach(pid => {
+        this.recalculateProjectChain(pid);
+      });
+    }
+
     return parsed;
+  },
+
+  cleanupLegacyStorage() {
+    try {
+      localStorage.removeItem(this.KEY_SHADOW);
+      localStorage.removeItem(this.KEY_PRE_V13_BACKUP);
+      localStorage.removeItem('shift_amp_backup_before_import');
+    } catch (e) {}
   },
 
   load() {
@@ -239,14 +249,9 @@ const ShiftDB = {
       this.save(false);
     } else {
       try {
-        if (!localStorage.getItem(this.KEY_PRE_V13_BACKUP)) {
-          localStorage.setItem(this.KEY_PRE_V13_BACKUP, raw);
-        }
-      } catch (e) {}
-
-      try {
         const parsed = JSON.parse(raw);
         this.state = this.migrateState(parsed);
+        this.cleanupLegacyStorage();
         this.save(false);
       } catch (e) {
         this.state = this.createDefaultState();
@@ -256,12 +261,8 @@ const ShiftDB = {
   },
 
   importStateFromBackup(parsed) {
-    try {
-      const currentRaw = JSON.stringify(this.state);
-      localStorage.setItem('shift_amp_backup_before_import', currentRaw);
-    } catch (e) {}
-
     this.clearHistory();
+    this.cleanupLegacyStorage();
     this.state = this.migrateState(parsed);
     this.save(false);
     return this.state;
@@ -277,14 +278,13 @@ const ShiftDB = {
     const json = JSON.stringify(this.state);
     try {
       localStorage.setItem(this.KEY_PRIMARY, json);
-      localStorage.setItem(this.KEY_SHADOW, json);
     } catch (e) {
+      this.cleanupLegacyStorage();
       try {
-        localStorage.removeItem('shift_amp_backup_before_import');
         localStorage.setItem(this.KEY_PRIMARY, json);
-        localStorage.setItem(this.KEY_SHADOW, json);
       } catch (err) {
-        alert('Внимание: память браузера переполнена! Скачайте резервную копию во вкладке «Бэкап».');
+        // В Safari Private Browsing или при исчерпании квоты домена продолжаем работу в RAM без всплывающих ошибок
+        console.warn('ShiftDB: localStorage недоступен, работа в оперативной памяти', err);
       }
     }
   },
@@ -298,9 +298,9 @@ const ShiftDB = {
 
   resetAll() {
     this.clearHistory();
+    this.cleanupLegacyStorage();
     try {
       localStorage.removeItem(this.KEY_PRIMARY);
-      localStorage.removeItem(this.KEY_SHADOW);
     } catch (e) {}
     this.state = this.createDefaultState();
     this.save(false);
