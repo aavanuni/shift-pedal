@@ -5,6 +5,32 @@ const ShiftExcel = {
     return `${d}.${m}.${y.slice(-2)}`;
   },
 
+  getRoleRank(proj, entry) {
+    if (entry.isRental) return 999999;
+    const rolesList = (proj && Array.isArray(proj.roles) && proj.roles.length)
+      ? proj.roles
+      : (typeof ShiftDB !== 'undefined' ? ShiftDB.getProjectRoles(proj) : []);
+
+    let personRoleId = null;
+    if (typeof ShiftDB !== 'undefined' && Array.isArray(ShiftDB.state?.people)) {
+      const person = ShiftDB.state.people.find(p => p.id === entry.personId);
+      if (person && person.roleId) personRoleId = person.roleId;
+    }
+
+    if (personRoleId) {
+      const idxById = rolesList.findIndex(r => r.id === personRoleId);
+      if (idxById >= 0) return idxById;
+    }
+
+    const rName = String(entry.roleName || '').trim().toLowerCase();
+    if (rName) {
+      const idxByName = rolesList.findIndex(r => String(r.name || '').trim().toLowerCase() === rName);
+      if (idxByName >= 0) return idxByName;
+    }
+
+    return 99999;
+  },
+
   exportFiltered(proj, entries, isFiltered = false, filterDesc = '') {
     if (!entries || !entries.length) {
       alert('Нет записей для выгрузки по текущему фильтру');
@@ -17,7 +43,19 @@ const ShiftExcel = {
 
     const sorted = [...entries].sort((a, b) => {
       if (a.date !== b.date) return a.date.localeCompare(b.date);
-      return (a.startTime || '').localeCompare(b.startTime || '');
+
+      if (!!a.isRental !== !!b.isRental) {
+        return a.isRental ? 1 : -1;
+      }
+
+      const rankA = this.getRoleRank(proj, a);
+      const rankB = this.getRoleRank(proj, b);
+      if (rankA !== rankB) return rankA - rankB;
+
+      const timeCmp = (a.startTime || '').localeCompare(b.startTime || '');
+      if (timeCmp !== 0) return timeCmp;
+
+      return (a.personName || '').localeCompare(b.personName || '', 'ru');
     });
 
     const todayStr = this.formatDateEU(new Date().toISOString().slice(0, 10));
@@ -246,7 +284,7 @@ const ShiftExcel = {
 
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Смета');
-    const safeName = proj.name.replace(/[\\/:*?"<>|]/g, '_');
+    const safeName = proj.name.replace(/[\/:*?"<>|]/g, '_');
     const suffix = isFiltered ? '_фильтр' : '';
     XLSX.writeFile(wb, `Смета_${safeName}_${todayStr}${suffix}.xlsx`);
   }

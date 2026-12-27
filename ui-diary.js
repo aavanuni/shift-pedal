@@ -17,6 +17,39 @@ const DiaryUI = {
       .replace(/'/g, '&#39;');
   },
 
+  getRoleRankMap(proj) {
+    const map = new Map();
+    const roles = (proj && Array.isArray(proj.roles)) ? proj.roles : [];
+    roles.forEach((r, idx) => {
+      if (r && r.name) {
+        map.set(r.name.trim().toLowerCase(), idx);
+      }
+    });
+    return map;
+  },
+
+  compareEntriesByHierarchy(a, b, roleRankMap) {
+    if (!!a.isRental !== !!b.isRental) {
+      return a.isRental ? 1 : -1;
+    }
+    if (a.isRental && b.isRental) {
+      return (a.roleName || '').localeCompare(b.roleName || '', 'ru');
+    }
+
+    const roleA = (a.roleName || '').trim().toLowerCase();
+    const roleB = (b.roleName || '').trim().toLowerCase();
+    const rankA = roleRankMap.has(roleA) ? roleRankMap.get(roleA) : 999;
+    const rankB = roleRankMap.has(roleB) ? roleRankMap.get(roleB) : 999;
+
+    if (rankA !== rankB) return rankA - rankB;
+    if (roleA !== roleB) return roleA.localeCompare(roleB, 'ru');
+
+    const timeCmp = (a.startTime || '').localeCompare(b.startTime || '');
+    if (timeCmp !== 0) return timeCmp;
+
+    return (a.personName || '').localeCompare(b.personName || '', 'ru');
+  },
+
   init() {
     // Кнопка сворачивания / разворачивания формы записи смены
     const toggleBtn = document.getElementById('toggleFormCollapseBtn');
@@ -275,9 +308,11 @@ const DiaryUI = {
     const summaryEl = document.getElementById('projectSummary');
     if (!container) return;
 
+    const roleRankMap = this.getRoleRankMap(proj);
+
     const sorted = [...filtered].sort((a, b) => {
       if (a.date !== b.date) return b.date.localeCompare(a.date);
-      return (a.startTime || '').localeCompare(b.startTime || '');
+      return this.compareEntriesByHierarchy(a, b, roleRankMap);
     });
 
     let totalSum = 0;
