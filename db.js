@@ -1,6 +1,13 @@
 const ShiftDB = {
   KEY_PRIMARY: 'shift_amp_primary_v2',
   KEY_SHADOW: 'shift_amp_shadow_v2',
+  KEY_PRE_V13_BACKUP: 'shift_amp_backup_pre_v1_3',
+  KEY_UNDO_SESSION: 'shift_amp_undo_v131',
+  KEY_REDO_SESSION: 'shift_amp_redo_v131',
+  MAX_HISTORY: 10,
+
+  undoStack: [],
+  redoStack: [],
 
   defaultRoles() {
     return [
@@ -23,29 +30,205 @@ const ShiftDB = {
     };
   },
 
+  cloneData(obj) {
+    return JSON.parse(JSON.stringify(obj));
+  },
+
+  createDefaultProject(id, name) {
+    return {
+      id,
+      name,
+      lunchMode: 'modest',
+      roundStep: 0.5,
+      gapEnabled: false,
+      gapHours: 10,
+      roles: this.defaultRoles(),
+      extras: this.defaultExtras(),
+      entries: []
+    };
+  },
+
   createDefaultState() {
     const projId = 'proj_' + Date.now();
     return {
+      version: '1.3.1',
       dirtyBackup: false,
       activeProjectId: projId,
       roles: this.defaultRoles(),
       extras: this.defaultExtras(),
       people: [],
       projects: {
-        [projId]: {
-          id: projId,
-          name: 'Основной проект',
-          lunchMode: 'modest',
-          roundStep: 0.5,
-          gapEnabled: false,
-          gapHours: 10,
-          entries: []
-        }
+        [projId]: this.createDefaultProject(projId, 'Основной проект')
       }
     };
   },
 
+  // --- ИСТОРИЯ ДЕЙСТВИЙ (UNDO / REDO, 10 СЛЕПКОВ В SESSIONSTORAGE) ---
+  loadHistoryFromSession() {
+    try {
+      const u = sessionStorage.getItem(this.KEY_UNDO_SESSION);
+      const r = sessionStorage.getItem(this.KEY_REDO_SESSION);
+      this.undoStack = u ? JSON.parse(u) : [];
+      this.redoStack = r ? JSON.parse(r) : [];
+    } catch (e) {
+      this.undoStack = [];
+      this.redoStack = [];
+    }
+  },
+
+  persistHistoryToSession() {
+    try {
+      sessionStorage.setItem(this.KEY_UNDO_SESSION, JSON.stringify(this.undoStack));
+      sessionStorage.setItem(this.KEY_REDO_SESSION, JSON.stringify(this.redoStack));
+    } catch (e) {
+      while (this.undoStack.length > 1) {
+        this.undoStack.shift();
+        try {
+          sessionStorage.setItem(this.KEY_UNDO_SESSION, JSON.stringify(this.undoStack));
+          sessionStorage.setItem(this.KEY_REDO_SESSION, JSON.stringify(this.redoStack));
+          return;
+        } catch (err) {}
+      }
+      this.undoStack = [];
+      this.redoStack = [];
+    }
+  },
+
+  recordHistory() {
+    if (!this.state) return;
+    try {
+      const snapshot = JSON.stringify(this.state);
+      if (this.undoStack.length && this.undoStack[this.undoStack.length - 1] === snapshot) {
+        return;
+      }
+      this.undoStack.push(snapshot);
+      if (this.undoStack.length > this.MAX_HISTORY) {
+        this.undoStack.shift();
+      }
+      this.redoStack = [];
+      this.persistHistoryToSession();
+    } catch (e) {}
+  },
+
+  clearHistory() {
+    this.undoStack = [];
+    this.redoStack = [];
+    try {
+      sessionStorage.removeItem(this.KEY_UNDO_SESSION);
+      sessionStorage.removeItem(this.KEY_REDO_SESSION);
+    } catch (e) {}
+  },
+
+  canUndo() {
+    return Array.isArray(this.undoStack) && this.undoStack.length > 0;
+  },
+
+  canRedo() {
+    return Array.isArray(this.redoStack) && this.redoStack.length > 0;
+  },
+
+  undo() {
+    if (!this.canUndo()) return false;
+    try {
+      const currentSnapshot = JSON.stringify(this.state);
+      const prevSnapshot = this.undoStack.pop();
+      this.redoStack.push(currentSnapshot);
+      if (this.redoStack.length > this.MAX_HISTORY) {
+        this.redoStack.shift();
+      }
+      this.state = this.migrateState(JSON.parse(prevSnapshot));
+      this.persistHistoryToSession();
+      this.save(true);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  },
+
+  redo() {
+    if (!this.canRedo()) return false;
+    try {
+      const currentSnapshot = JSON.stringify(this.state);
+      const nextSnapshot = this.redoStack.pop();
+      this.undoStack.push(currentSnapshot);
+      if (this.undoStack.length > this.MAX_HISTORY) {
+        this.undoStack.shift();
+      }
+      this.state = this.migrateState(JSON.parse(nextSnapshot));
+      this.persistHistoryToSession();
+      this.save(true);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  },
+
+  // Мягкая миграция старых проектов и .json-бэкапов без потери смен и зарплат
+  migrateState(parsed) {
+    if (!parsed || typeof parsed !== 'object' || !parsed.projects || typeof parsed.projects !== 'object') {
+      return this.createDefaultState();
+    }
+
+    const fallbackRoles = Array.isArray(parsed.roles) && parsed.roles.length
+      ? parsed.roles
+      : this.defaultRoles();
+    const fallbackExtras = parsed.extras && typeof parsed.extras === 'object'
+      ? { ...this.defaultExtras(), ...parsed.extras }
+      : this.defaultExtras();
+
+    if (!Array.isArray(parsed.people)) parsed.people = [];
+    parsed.roles = this.cloneData(fallbackRoles);
+    parsed.extras = this.cloneData(fallbackExtras);
+
+    const projectIds = Object.keys(parsed.projects);
+    if (!projectIds.length) {
+      const def = this.createDefaultState();
+      parsed.projects = def.projects;
+      parsed.activeProjectId = def.activeProjectId;
+    }
+
+    Object.values(parsed.projects).forEach(p => {
+      if (!Array.isArray(p.entries)) p.entries = [];
+      if (!p.lunchMode) p.lunchMode = 'modest';
+      if (!Number.isFinite(Number(p.roundStep))) p.roundStep = 0.5;
+
+      if (typeof p.gapEnabled !== 'boolean') {
+        p.gapEnabled = !!(p.gapMode && p.gapMode !== 'none');
+      }
+      if (!Number.isFinite(Number(p.gapHours))) {
+        p.gapHours = p.gapMode === '12' ? 12 : (Number(p.customGap) || 10);
+      }
+
+      if (!Array.isArray(p.roles) || !p.roles.length) {
+        p.roles = this.cloneData(fallbackRoles);
+      }
+      if (!p.extras || typeof p.extras !== 'object') {
+        p.extras = this.cloneData(fallbackExtras);
+      } else {
+        p.extras = { ...this.defaultExtras(), ...p.extras };
+      }
+
+      p.entries.forEach(e => {
+        if (!e.isRental && e.date && e.startTime && e.endTime && typeof ShiftCalc !== 'undefined') {
+          if (!e.startISO || !e.endISO) {
+            const iso = ShiftCalc.computeShiftISOs(e.date, e.startTime, e.endTime, !!e.plus24);
+            e.startISO = iso.startISO;
+            e.endISO = iso.endISO;
+          }
+        }
+      });
+    });
+
+    if (!parsed.activeProjectId || !parsed.projects[parsed.activeProjectId]) {
+      parsed.activeProjectId = Object.keys(parsed.projects)[0];
+    }
+
+    parsed.version = '1.3.1';
+    return parsed;
+  },
+
   load() {
+    this.loadHistoryFromSession();
     let raw = null;
     try {
       raw = localStorage.getItem(this.KEY_PRIMARY) || localStorage.getItem(this.KEY_SHADOW);
@@ -56,21 +239,15 @@ const ShiftDB = {
       this.save(false);
     } else {
       try {
-        const parsed = JSON.parse(raw);
-        if (parsed && parsed.projects && parsed.roles) {
-          if (!parsed.extras) parsed.extras = this.defaultExtras();
-          Object.values(parsed.projects).forEach(p => {
-            if (typeof p.gapEnabled !== 'boolean') {
-              p.gapEnabled = p.gapMode && p.gapMode !== 'none';
-            }
-            if (!Number.isFinite(Number(p.gapHours))) {
-              p.gapHours = p.gapMode === '12' ? 12 : (Number(p.customGap) || 10);
-            }
-          });
-          this.state = parsed;
-        } else {
-          this.state = this.createDefaultState();
+        if (!localStorage.getItem(this.KEY_PRE_V13_BACKUP)) {
+          localStorage.setItem(this.KEY_PRE_V13_BACKUP, raw);
         }
+      } catch (e) {}
+
+      try {
+        const parsed = JSON.parse(raw);
+        this.state = this.migrateState(parsed);
+        this.save(false);
       } catch (e) {
         this.state = this.createDefaultState();
       }
@@ -78,13 +255,38 @@ const ShiftDB = {
     return this.state;
   },
 
+  importStateFromBackup(parsed) {
+    try {
+      const currentRaw = JSON.stringify(this.state);
+      localStorage.setItem('shift_amp_backup_before_import', currentRaw);
+    } catch (e) {}
+
+    this.clearHistory();
+    this.state = this.migrateState(parsed);
+    this.save(false);
+    return this.state;
+  },
+
   save(markDirty = true) {
     if (markDirty) this.state.dirtyBackup = true;
+    const active = this.getActiveProject();
+    if (active) {
+      this.state.roles = this.cloneData(active.roles);
+      this.state.extras = this.cloneData(active.extras);
+    }
+    const json = JSON.stringify(this.state);
     try {
-      const json = JSON.stringify(this.state);
       localStorage.setItem(this.KEY_PRIMARY, json);
       localStorage.setItem(this.KEY_SHADOW, json);
-    } catch (e) {}
+    } catch (e) {
+      try {
+        localStorage.removeItem('shift_amp_backup_before_import');
+        localStorage.setItem(this.KEY_PRIMARY, json);
+        localStorage.setItem(this.KEY_SHADOW, json);
+      } catch (err) {
+        alert('Внимание: память браузера переполнена! Скачайте резервную копию во вкладке «Бэкап».');
+      }
+    }
   },
 
   isEmpty() {
@@ -95,6 +297,7 @@ const ShiftDB = {
   },
 
   resetAll() {
+    this.clearHistory();
     try {
       localStorage.removeItem(this.KEY_PRIMARY);
       localStorage.removeItem(this.KEY_SHADOW);
@@ -108,19 +311,40 @@ const ShiftDB = {
     return this.state.projects[this.state.activeProjectId] || Object.values(this.state.projects)[0];
   },
 
-  getPersonRates(person) {
-    if (person.useCustomRates && person.customRates) return person.customRates;
-    return this.state.roles.find(r => r.id === person.roleId) || this.state.roles[0];
+  getProjectRoles(proj = null) {
+    const p = proj || this.getActiveProject();
+    if (!p.roles || !p.roles.length) p.roles = this.defaultRoles();
+    return p.roles;
+  },
+
+  getProjectExtras(proj = null) {
+    const p = proj || this.getActiveProject();
+    if (!p.extras) p.extras = this.defaultExtras();
+    return p.extras;
+  },
+
+  resetProjectPrice(proj = null) {
+    this.recordHistory();
+    const p = proj || this.getActiveProject();
+    p.roles = this.defaultRoles();
+    p.extras = this.defaultExtras();
+    this.save();
+  },
+
+  getPersonRates(person, proj = null) {
+    if (person && person.useCustomRates && person.customRates) return person.customRates;
+    const roles = this.getProjectRoles(proj);
+    return roles.find(r => r.id === person.roleId) || roles[0];
   },
 
   getConsecutiveDays(projectId, personId, targetDateStr) {
     const proj = this.state.projects[projectId];
     if (!proj || !personId || !targetDateStr) return 1;
     const personDates = new Set(
-      proj.entries.filter(e => e.personId === personId && e.date < targetDateStr).map(e => e.date)
+      proj.entries.filter(e => !e.isRental && e.personId === personId && e.date < targetDateStr).map(e => e.date)
     );
     let streak = 1;
-    let cursor = new Date(targetDateStr + 'T12:00:00');
+    const cursor = new Date(targetDateStr + 'T12:00:00');
     while (true) {
       cursor.setDate(cursor.getDate() - 1);
       const prevStr = cursor.toISOString().slice(0, 10);
@@ -133,10 +357,50 @@ const ShiftDB = {
   getPreviousEntry(projectId, personId, currStartISO, excludeId = null) {
     const proj = this.state.projects[projectId];
     if (!proj || !personId) return null;
+    const currTs = new Date(currStartISO).getTime();
     const prevList = proj.entries
-      .filter(e => e.id !== excludeId && e.personId === personId && e.endISO <= currStartISO)
-      .sort((a, b) => a.endISO.localeCompare(b.endISO));
+      .filter(e => !e.isRental && e.id !== excludeId && e.personId === personId && new Date(e.endISO).getTime() <= currTs)
+      .sort((a, b) => new Date(a.endISO).getTime() - new Date(b.endISO).getTime());
     return prevList.length ? prevList[prevList.length - 1] : null;
+  },
+
+  recalculateProjectChain(projectId = null) {
+    const proj = projectId ? this.state.projects[projectId] : this.getActiveProject();
+    if (!proj || !Array.isArray(proj.entries)) return;
+
+    const extras = this.getProjectExtras(proj);
+    const minGap = proj.gapEnabled ? Number(proj.gapHours || 10) : 0;
+
+    const sorted = [...proj.entries].sort((a, b) => {
+      if (a.date !== b.date) return a.date.localeCompare(b.date);
+      return (a.startTime || '').localeCompare(b.startTime || '');
+    });
+
+    sorted.forEach(entry => {
+      if (entry.isRental) {
+        entry.calc = ShiftCalc.calculateEntry(entry);
+        return;
+      }
+
+      const iso = ShiftCalc.computeShiftISOs(entry.date, entry.startTime, entry.endTime, !!entry.plus24);
+      entry.startISO = iso.startISO;
+      entry.endISO = iso.endISO;
+
+      const prev = this.getPreviousEntry(proj.id, entry.personId, entry.startISO, entry.id);
+      entry.gapHours = prev
+        ? ShiftCalc.calcGapShortage(prev.endISO, entry.startISO, minGap, proj.roundStep)
+        : 0;
+
+      const streak = this.getConsecutiveDays(proj.id, entry.personId, entry.date);
+      entry.isDay7 = streak >= 7;
+      entry.lunchMode = proj.lunchMode;
+      entry.roundStep = proj.roundStep;
+      if (!Number.isFinite(Number(entry.controlPRRRate))) {
+        entry.controlPRRRate = Number(extras.controlPRR || 0);
+      }
+
+      entry.calc = ShiftCalc.calculateEntry(entry);
+    });
   },
 
   markBackupClean() {

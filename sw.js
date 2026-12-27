@@ -1,12 +1,14 @@
-const CACHE_NAME = 'shift-pedal-v9';
+const CACHE_NAME = 'shift-pedal-v1.3.1';
 const ASSETS = [
   './',
   './index.html',
-  './style.css?v=1.2.1',
-  './calc.js?v=1.2.1',
-  './db.js?v=1.2.1',
-  './app.js?v=1.2.1',
-  './manifest.json?v=1.2.1',
+  './style.css?v=1.3.1',
+  './calc.js?v=1.3.1',
+  './db.js?v=1.3.1',
+  './excel.js?v=1.3.1',
+  './ui-diary.js?v=1.3.1',
+  './app.js?v=1.3.1',
+  './manifest.json?v=1.3.1',
   './icon-512.png',
   './xlsx.full.min.js?v=1.2.1'
 ];

@@ -13,6 +13,7 @@ const App = {
   loadLight: false,
   loadGrip: false,
   loadHours: 0,
+  activeTabName: 'diary',
 
   getShiftHours() {
     if (this.shiftCat === 'cinema') {
@@ -27,23 +28,51 @@ const App = {
     return `${d}.${m}.${y.slice(-2)}`;
   },
 
+  escapeHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  },
+
   init() {
     ShiftDB.load();
     this.requestPersistence();
     this.initTabs();
+    this.initHistoryControls();
     this.initProjectControls();
     this.initDiaryControls();
+    if (typeof DiaryUI !== 'undefined') {
+      DiaryUI.init();
+    }
     this.initPeopleTab();
     this.initPriceTab();
     this.initBackupTab();
 
     document.getElementById('shiftDate').value = new Date().toISOString().slice(0, 10);
+    this.applyDefaultShiftTimes();
     this.updatePlus24Hint();
-    this.refreshAll();
+    this.switchTab('diary');
 
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
+      let refreshing = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (refreshing) return;
+        refreshing = true;
+        window.location.reload();
+      });
+      navigator.serviceWorker.register('./sw.js?v=1.3.1').catch(() => {});
     }
+  },
+
+  applyDefaultShiftTimes() {
+    const def = ShiftCalc.getDefaultTimes(this.shiftCat, this.timeOfDay);
+    document.getElementById('startTime').value = def.startTime;
+    document.getElementById('endTime').value = def.endTime;
+    this.plus24 = false;
+    this.updatePlus24Hint();
   },
 
   async requestPersistence() {
@@ -61,9 +90,30 @@ const App = {
     } catch (e) {}
   },
 
+  // --- УПРАВЛЕНИЕ ОТОБРАЖЕНИЕМ ВЕРХНЕГО БЛОКА ПРОЕКТА ---
+  // В "Дневнике" виден полностью, в "Прайсе" — только компактная строка проекта, в "Персонале" и "Бэкапе" скрыт
+  updateProjectFaceplateVisibility(tabName) {
+    const faceplate = document.getElementById('projectFaceplate');
+    const switchesRack = document.getElementById('projectSwitchesRack');
+    if (!faceplate) return;
+
+    if (tabName === 'diary') {
+      faceplate.classList.remove('hidden', 'compact-mode');
+      if (switchesRack) switchesRack.classList.remove('hidden');
+    } else if (tabName === 'price') {
+      faceplate.classList.remove('hidden');
+      faceplate.classList.add('compact-mode');
+      if (switchesRack) switchesRack.classList.add('hidden');
+    } else {
+      faceplate.classList.add('hidden');
+    }
+  },
+
   switchTab(tabName) {
+    this.activeTabName = tabName;
     document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tabName));
     document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'tab-' + tabName));
+    this.updateProjectFaceplateVisibility(tabName);
     this.refreshAll();
   },
 
@@ -73,32 +123,116 @@ const App = {
     });
   },
 
+  // --- КНОПКИ UNDO / REDO И ГОРЯЧИЕ КЛАВИШИ ---
+  initHistoryControls() {
+    const undoBtn = document.getElementById('undoBtn');
+    const redoBtn = document.getElementById('redoBtn');
+
+    const performUndo = () => {
+      if (ShiftDB.undo()) {
+        this.resetShiftEditor(false);
+        this.refreshAll();
+      }
+    };
+    const performRedo = () => {
+      if (ShiftDB.redo()) {
+        this.resetShiftEditor(false);
+        this.refreshAll();
+      }
+    };
+
+    if (undoBtn) undoBtn.onclick = performUndo;
+    if (redoBtn) redoBtn.onclick = performRedo;
+
+    document.addEventListener('keydown', (e) => {
+      const tag = (e.target && e.target.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      const isMod = e.metaKey || e.ctrlKey;
+      if (!isMod) return;
+
+      if (e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        performUndo();
+      } else if ((e.key.toLowerCase() === 'z' && e.shiftKey) || e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        performRedo();
+      }
+    });
+  },
+
+  updateHistoryButtons() {
+    const undoBtn = document.getElementById('undoBtn');
+    const redoBtn = document.getElementById('redoBtn');
+    if (undoBtn) undoBtn.disabled = !ShiftDB.canUndo();
+    if (redoBtn) redoBtn.disabled = !ShiftDB.canRedo();
+  },
+
   initProjectControls() {
     const sel = document.getElementById('projectSelect');
-    sel.onchange = () => { ShiftDB.state.activeProjectId = sel.value; ShiftDB.save(false); this.refreshAll(); };
+    sel.onchange = () => {
+      ShiftDB.state.activeProjectId = sel.value;
+      ShiftDB.save(false);
+      this.applyPersonRatesToForm();
+      this.refreshAll();
+    };
+
+    const renameBtn = document.getElementById('renameProjectBtn');
+    if (renameBtn) {
+      renameBtn.onclick = () => {
+        const proj = ShiftDB.getActiveProject();
+        const nextName = prompt('Новое название проекта:', proj.name);
+        if (nextName === null) return;
+        const trimmed = nextName.trim();
+        if (!trimmed || trimmed === proj.name) return;
+        ShiftDB.recordHistory();
+        proj.name = trimmed;
+        ShiftDB.save();
+        this.refreshAll();
+      };
+    }
 
     document.getElementById('createProjectBtn').onclick = () => {
       const inp = document.getElementById('newProjectInput');
       const name = inp.value.trim();
       if (!name) return;
+      ShiftDB.recordHistory();
       const id = 'proj_' + Date.now();
-      ShiftDB.state.projects[id] = { id, name, lunchMode: 'modest', roundStep: 0.5, gapEnabled: false, gapHours: 10, entries: [] };
+      ShiftDB.state.projects[id] = ShiftDB.createDefaultProject(id, name);
       ShiftDB.state.activeProjectId = id;
       inp.value = '';
       ShiftDB.save();
+      this.applyPersonRatesToForm();
       this.refreshAll();
     };
 
     document.querySelectorAll('#lunchModeSwitch button').forEach(btn => {
-      btn.onclick = () => { ShiftDB.getActiveProject().lunchMode = btn.dataset.val; ShiftDB.save(); this.refreshAll(); };
+      btn.onclick = () => {
+        ShiftDB.recordHistory();
+        const proj = ShiftDB.getActiveProject();
+        proj.lunchMode = btn.dataset.val;
+        ShiftDB.recalculateProjectChain(proj.id);
+        ShiftDB.save();
+        this.refreshAll();
+      };
     });
+
     document.querySelectorAll('#roundModeSwitch button').forEach(btn => {
-      btn.onclick = () => { ShiftDB.getActiveProject().roundStep = Number(btn.dataset.val); ShiftDB.save(); this.refreshAll(); };
+      btn.onclick = () => {
+        ShiftDB.recordHistory();
+        const proj = ShiftDB.getActiveProject();
+        proj.roundStep = Number(btn.dataset.val);
+        ShiftDB.recalculateProjectChain(proj.id);
+        ShiftDB.save();
+        this.refreshAll();
+      };
     });
+
     document.querySelectorAll('#gapToggleSwitch button').forEach(btn => {
       btn.onclick = () => {
+        ShiftDB.recordHistory();
         const proj = ShiftDB.getActiveProject();
         proj.gapEnabled = btn.dataset.val === 'on';
+        ShiftDB.recalculateProjectChain(proj.id);
         ShiftDB.save();
         this.refreshAll();
       };
@@ -106,22 +240,29 @@ const App = {
 
     const gapRange = document.getElementById('customGapRange');
     const gapInput = document.getElementById('customGapInput');
-    const syncGap = (rawVal) => {
+    const syncGap = (rawVal, commit = false) => {
       const val = Math.max(0, Math.min(20, Number(rawVal) || 0));
       const proj = ShiftDB.getActiveProject();
+      if (commit) ShiftDB.recordHistory();
       proj.gapHours = val;
       gapRange.value = val;
       gapInput.value = val;
-      ShiftDB.save();
-      this.updateLivePreview();
+      if (commit) {
+        ShiftDB.recalculateProjectChain(proj.id);
+        ShiftDB.save();
+        this.refreshAll();
+      } else {
+        this.updateLivePreview();
+      }
     };
-    gapRange.oninput = () => syncGap(gapRange.value);
-    gapInput.oninput = () => syncGap(gapInput.value);
+    gapRange.oninput = () => syncGap(gapRange.value, false);
+    gapRange.onchange = () => syncGap(gapRange.value, true);
+    gapInput.onchange = () => syncGap(gapInput.value, true);
   },
 
   updatePlus24Hint() {
-    const startTime = document.getElementById('startTime').value || '09:00';
-    const endTime = document.getElementById('endTime').value || '21:00';
+    const startTime = document.getElementById('startTime').value || '08:00';
+    const endTime = document.getElementById('endTime').value || '18:00';
     const baseDur = ShiftCalc.getRawDuration(startTime, endTime, false);
     const btn = document.getElementById('btnPlus24');
     btn.classList.toggle('active', this.plus24);
@@ -142,34 +283,44 @@ const App = {
 
     const showDropdown = () => {
       if (!ShiftDB.state.people.length) return;
+      const roles = ShiftDB.getProjectRoles();
       const q = searchInp.value.trim().toLowerCase();
       const matches = ShiftDB.state.people.filter(p => {
-        const role = ShiftDB.state.roles.find(r => r.id === p.roleId)?.name || '';
+        const role = roles.find(r => r.id === p.roleId)?.name || '';
         return p.name.toLowerCase().includes(q) || (p.phone || '').toLowerCase().includes(q) || role.toLowerCase().includes(q);
       });
 
       dropdown.innerHTML = matches.length
         ? matches.map(p => {
-            const role = ShiftDB.state.roles.find(r => r.id === p.roleId)?.name || '';
-            return `<div class="dropdown-item" data-id="${p.id}"><span><b>${p.name}</b> <small>(${role})</small></span><small>${p.phone || ''}</small></div>`;
+            const role = roles.find(r => r.id === p.roleId)?.name || '';
+            return `<div class="dropdown-item" data-id="${this.escapeHtml(p.id)}"><span><b>${this.escapeHtml(p.name)}</b> <small>(${this.escapeHtml(role)})</small></span><small>${this.escapeHtml(p.phone || '')}</small></div>`;
           }).join('')
         : '<div class="dropdown-item">Нет совпадений</div>';
 
       dropdown.classList.remove('hidden');
       dropdown.querySelectorAll('.dropdown-item[data-id]').forEach(item => {
-        item.onclick = () => { this.selectPersonForShift(item.dataset.id); dropdown.classList.add('hidden'); searchInp.value = ''; };
+        item.onclick = () => {
+          this.selectPersonForShift(item.dataset.id);
+          dropdown.classList.add('hidden');
+          searchInp.value = '';
+        };
       });
     };
 
     searchInp.onfocus = showDropdown;
     searchInp.oninput = showDropdown;
-    document.addEventListener('click', (e) => { if (!e.target.closest('.search-person-box')) dropdown.classList.add('hidden'); });
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.search-person-box')) dropdown.classList.add('hidden');
+    });
 
     document.querySelectorAll('#formatSwitch button').forEach(btn => {
       btn.onclick = () => {
         document.querySelectorAll('#formatSwitch button').forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
         this.shiftCat = btn.dataset.val;
+        if (!document.getElementById('editingEntryId').value) {
+          this.applyDefaultShiftTimes();
+        }
         this.applyPersonRatesToForm();
       };
     });
@@ -180,6 +331,9 @@ const App = {
         document.querySelectorAll('#timeOfDaySwitch button').forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
         this.timeOfDay = btn.dataset.val;
+        if (!document.getElementById('editingEntryId').value) {
+          this.applyDefaultShiftTimes();
+        }
         this.updateLivePreview();
       };
     });
@@ -203,9 +357,9 @@ const App = {
     const loadRange = document.getElementById('loadHoursRange');
     const loadInput = document.getElementById('loadHours');
     const syncLoadHours = (rawVal) => {
-      const v = Math.max(0, Math.min(10, Number(rawVal) || 0));
+      const v = Math.max(0, Math.min(24, Number(rawVal) || 0));
       this.loadHours = v;
-      loadRange.value = v;
+      loadRange.value = Math.min(10, v);
       loadInput.value = v;
       this.updateLivePreview();
     };
@@ -251,7 +405,8 @@ const App = {
     this.selectedPersonId = personId;
     const p = ShiftDB.state.people.find(x => x.id === personId);
     if (!p) return;
-    const role = ShiftDB.state.roles.find(r => r.id === p.roleId)?.name || '';
+    const roles = ShiftDB.getProjectRoles();
+    const role = roles.find(r => r.id === p.roleId)?.name || '';
     document.getElementById('selectedPersonTitle').textContent = `${p.name} — ${role}`;
     if (!keepRates) this.applyPersonRatesToForm();
     this.checkPersonStreak();
@@ -280,48 +435,57 @@ const App = {
     if (streak === 6) {
       badge.textContent = '6-й день подряд';
       badge.classList.add('warn6');
-      if (!document.getElementById('editingEntryId').value) { this.isDay7 = false; btnDay7.classList.remove('active'); }
+      if (!document.getElementById('editingEntryId').value) {
+        this.isDay7 = false;
+        btnDay7.classList.remove('active');
+      }
     } else if (streak >= 7) {
       badge.textContent = `${streak}-й день подряд (×2)`;
       badge.classList.add('danger7');
-      if (!document.getElementById('editingEntryId').value) { this.isDay7 = true; btnDay7.classList.add('active'); }
+      if (!document.getElementById('editingEntryId').value) {
+        this.isDay7 = true;
+        btnDay7.classList.add('active');
+      }
     } else {
       badge.classList.add('hidden');
-      if (!document.getElementById('editingEntryId').value) { this.isDay7 = false; btnDay7.classList.remove('active'); }
+      if (!document.getElementById('editingEntryId').value) {
+        this.isDay7 = false;
+        btnDay7.classList.remove('active');
+      }
     }
     this.updateLivePreview();
   },
 
   buildCurrentPayload() {
     const proj = ShiftDB.getActiveProject();
-    const extras = ShiftDB.state.extras || ShiftDB.defaultExtras();
+    const extras = ShiftDB.getProjectExtras(proj);
     const date = document.getElementById('shiftDate').value;
     const comment = document.getElementById('shiftComment').value.trim();
-    const startTime = document.getElementById('startTime').value || '09:00';
-    const endTime = document.getElementById('endTime').value || '21:00';
+    const startTime = document.getElementById('startTime').value || '08:00';
+    const endTime = document.getElementById('endTime').value || '18:00';
 
-    const startDt = new Date(`${date}T${startTime}:00`);
-    let endDt = new Date(`${date}T${endTime}:00`);
-    if (endDt <= startDt) endDt.setDate(endDt.getDate() + 1);
-    if (this.plus24) endDt.setDate(endDt.getDate() + 1);
+    const iso = ShiftCalc.computeShiftISOs(date, startTime, endTime, this.plus24);
 
     const minGap = proj.gapEnabled ? Number(proj.gapHours || 10) : 0;
     const editId = document.getElementById('editingEntryId').value;
     const prev = this.selectedPersonId
-      ? ShiftDB.getPreviousEntry(proj.id, this.selectedPersonId, startDt.toISOString(), editId)
+      ? ShiftDB.getPreviousEntry(proj.id, this.selectedPersonId, iso.startISO, editId)
       : null;
     const gapHours = prev
-      ? ShiftCalc.calcGapShortage(prev.endISO, startDt.toISOString(), minGap, proj.roundStep)
+      ? ShiftCalc.calcGapShortage(prev.endISO, iso.startISO, minGap, proj.roundStep)
       : 0;
 
     const shiftHours = this.getShiftHours();
     const isScout = this.dayType === 'scout';
 
     const payload = {
-      date, comment, startTime, endTime,
+      date,
+      comment,
+      startTime,
+      endTime,
       plus24: this.plus24,
-      startISO: startDt.toISOString(),
-      endISO: endDt.toISOString(),
+      startISO: iso.startISO,
+      endISO: iso.endISO,
       shiftHours,
       category: this.shiftCat,
       timeOfDay: this.timeOfDay,
@@ -351,7 +515,7 @@ const App = {
   },
 
   buildRentalPayload(date, comment, loadLight, loadGrip) {
-    const extras = ShiftDB.state.extras || ShiftDB.defaultExtras();
+    const extras = ShiftDB.getProjectExtras();
     const labels = [];
     if (loadLight) labels.push('Погрузка Свет');
     if (loadGrip) labels.push('Погрузка Грип');
@@ -390,7 +554,7 @@ const App = {
   },
 
   updateLivePreview() {
-    const extras = ShiftDB.state.extras || ShiftDB.defaultExtras();
+    const extras = ShiftDB.getProjectExtras();
     let rentalAdd = 0;
     if (this.loadLight) rentalAdd += Number(extras.loadLight || 0);
     if (this.loadGrip) rentalAdd += Number(extras.loadGrip || 0);
@@ -419,6 +583,7 @@ const App = {
       const idx = proj.entries.findIndex(e => e.id === editId);
       if (idx >= 0 && proj.entries[idx].isRental) {
         if (!this.loadLight && !this.loadGrip) return alert('Выберите хотя бы одну кнопку погрузки рентала');
+        ShiftDB.recordHistory();
         const updated = this.buildRentalPayload(date, comment, this.loadLight, this.loadGrip);
         updated.id = editId;
         proj.entries[idx] = updated;
@@ -433,6 +598,7 @@ const App = {
       if (!this.loadLight && !this.loadGrip) {
         return alert('Выберите сотрудника из списка или нажмите «Погрузка Свет» / «Погрузка Грип»');
       }
+      ShiftDB.recordHistory();
       proj.entries.push(this.buildRentalPayload(date, comment, this.loadLight, this.loadGrip));
       this.resetShiftEditor(false);
       ShiftDB.save();
@@ -441,8 +607,11 @@ const App = {
     }
 
     const person = ShiftDB.state.people.find(x => x.id === this.selectedPersonId);
-    const role = ShiftDB.state.roles.find(r => r.id === person.roleId)?.name || '';
+    const roles = ShiftDB.getProjectRoles(proj);
+    const role = roles.find(r => r.id === person.roleId)?.name || '';
     const p = this.buildCurrentPayload();
+
+    ShiftDB.recordHistory();
 
     const entryData = {
       id: editId || ('ent_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)),
@@ -463,6 +632,7 @@ const App = {
       proj.entries.push(this.buildRentalPayload(date, comment, this.loadLight, this.loadGrip));
     }
 
+    ShiftDB.recalculateProjectChain(proj.id);
     this.resetShiftEditor(false);
     ShiftDB.save();
     this.refreshAll();
@@ -472,6 +642,13 @@ const App = {
     const proj = ShiftDB.getActiveProject();
     const e = proj.entries.find(x => x.id === id);
     if (!e) return;
+
+    if (typeof DiaryUI !== 'undefined' && DiaryUI.formCollapsed) {
+      DiaryUI.formCollapsed = false;
+      document.getElementById('shiftFormBody')?.classList.remove('hidden');
+      const tBtn = document.getElementById('toggleFormCollapseBtn');
+      if (tBtn) tBtn.textContent = 'Свернуть ▴';
+    }
 
     document.getElementById('editingEntryId').value = e.id;
     document.getElementById('shiftDate').value = e.date;
@@ -521,7 +698,7 @@ const App = {
     document.getElementById('btnControlUnload').classList.toggle('active', this.controlUnload);
 
     this.loadHours = Number(e.loadHours || 0);
-    document.getElementById('loadHoursRange').value = this.loadHours;
+    document.getElementById('loadHoursRange').value = Math.min(10, this.loadHours);
     document.getElementById('loadHours').value = this.loadHours;
     this.syncLoadingControls();
 
@@ -554,9 +731,10 @@ const App = {
     if (refresh) this.updateLivePreview();
   },
 
+  // Скопировать состав предыдущего дня: базовое время без переработок + сброс разовых допов
   copyPreviousDay() {
     const proj = ShiftDB.getActiveProject();
-    const extras = ShiftDB.state.extras || ShiftDB.defaultExtras();
+    const extras = ShiftDB.getProjectExtras(proj);
     const targetDate = document.getElementById('shiftDate').value;
     const personEntries = proj.entries.filter(e => !e.isRental);
     if (!personEntries.length) return alert('В проекте пока нет прошлых смен для копирования');
@@ -565,33 +743,68 @@ const App = {
     const sourceDate = prevDates.length ? prevDates[prevDates.length - 1] : personEntries[personEntries.length - 1].date;
     const sourceEntries = personEntries.filter(e => e.date === sourceDate);
 
-    sourceEntries.forEach((src, i) => {
-      const startDt = new Date(`${targetDate}T${src.startTime}:00`);
-      let endDt = new Date(`${targetDate}T${src.endTime}:00`);
-      if (endDt <= startDt) endDt.setDate(endDt.getDate() + 1);
-      if (src.plus24) endDt.setDate(endDt.getDate() + 1);
+    ShiftDB.recordHistory();
 
-      const minGap = proj.gapEnabled ? Number(proj.gapHours || 10) : 0;
-      const prev = ShiftDB.getPreviousEntry(proj.id, src.personId, startDt.toISOString());
-      const gapHours = prev ? ShiftCalc.calcGapShortage(prev.endISO, startDt.toISOString(), minGap, proj.roundStep) : 0;
-      const streak = ShiftDB.getConsecutiveDays(proj.id, src.personId, targetDate);
+    sourceEntries.forEach((src, i) => {
+      const cat = src.category === 'cinema' ? 'cinema' : 'ad';
+      const tod = src.timeOfDay === 'night' || [9, 11].includes(src.shiftHours) ? 'night' : 'day';
+      const defTimes = ShiftCalc.getDefaultTimes(cat, tod);
+      const iso = ShiftCalc.computeShiftISOs(targetDate, defTimes.startTime, defTimes.endTime, false);
 
       const copy = {
-        ...src,
-        id: 'ent_' + Date.now() + '_' + i,
+        id: 'ent_' + Date.now() + '_' + i + '_' + Math.random().toString(36).slice(2, 5),
+        personId: src.personId,
+        personName: src.personName,
+        roleName: src.roleName,
         date: targetDate,
-        startISO: startDt.toISOString(),
-        endISO: endDt.toISOString(),
-        gapHours,
-        isDay7: streak >= 7,
+        comment: '',
+        startTime: defTimes.startTime,
+        endTime: defTimes.endTime,
+        plus24: false,
+        startISO: iso.startISO,
+        endISO: iso.endISO,
+        shiftHours: defTimes.shiftHours,
+        category: cat,
+        timeOfDay: tod,
+        isScout: !!src.isScout,
         lunchMode: proj.lunchMode,
         roundStep: proj.roundStep,
-        controlPRRRate: Number(extras.controlPRR || 0)
+        lunch1: false,
+        lunch2: false,
+        hasPerDiem: false,
+        isDay7: false,
+        controlLoad: false,
+        controlUnload: false,
+        controlPRRRate: Number(extras.controlPRR || 0),
+        loadLight: false,
+        loadGrip: false,
+        loadHours: 0,
+        gapHours: 0,
+        baseRate: Number(src.baseRate || 0),
+        otRate: Number(src.otRate || 0),
+        gapRate: Number(src.gapRate || 0),
+        perDiemRate: Number(src.perDiemRate || 0),
+        transport: 0,
+        taxi: 0
       };
       copy.calc = ShiftCalc.calculateEntry(copy);
       proj.entries.push(copy);
     });
 
+    ShiftDB.recalculateProjectChain(proj.id);
+    if (typeof DiaryUI !== 'undefined') {
+      DiaryUI.expandedDates.add(targetDate);
+    }
+    ShiftDB.save();
+    this.refreshAll();
+  },
+
+  deleteEntry(id) {
+    if (!confirm('Удалить запись из дневника?')) return;
+    ShiftDB.recordHistory();
+    const proj = ShiftDB.getActiveProject();
+    proj.entries = proj.entries.filter(e => e.id !== id);
+    ShiftDB.recalculateProjectChain(proj.id);
     ShiftDB.save();
     this.refreshAll();
   },
@@ -603,6 +816,7 @@ const App = {
     document.getElementById('savePersonBtn').onclick = () => {
       const name = document.getElementById('pName').value.trim();
       if (!name) return alert('Введите ФИО');
+      ShiftDB.recordHistory();
       const editId = document.getElementById('editPersonId').value;
       const personObj = {
         id: editId || 'per_' + Date.now(),
@@ -644,8 +858,17 @@ const App = {
       const inp = document.getElementById('newRoleName');
       const name = inp.value.trim();
       if (!name) return;
-      ShiftDB.state.roles.push({
-        id: 'r_' + Date.now(), name, rateAd: 14400, rateCin: 12000, otAd: 3200, otCin: 2600, gap: 3500, perDiem: 2000
+      ShiftDB.recordHistory();
+      const roles = ShiftDB.getProjectRoles();
+      roles.push({
+        id: 'r_' + Date.now(),
+        name,
+        rateAd: 14400,
+        rateCin: 12000,
+        otAd: 3200,
+        otCin: 2600,
+        gap: 3500,
+        perDiem: 2000
       });
       inp.value = '';
       ShiftDB.save();
@@ -655,25 +878,39 @@ const App = {
     document.getElementById('applyIndexBtn').onclick = () => {
       const pct = Number(document.getElementById('indexPercent').value) || 0;
       if (!pct) return;
+      ShiftDB.recordHistory();
       const mult = 1 + pct / 100;
-      ShiftDB.state.roles.forEach(r => {
+      const roles = ShiftDB.getProjectRoles();
+      roles.forEach(r => {
         ['rateAd', 'rateCin', 'otAd', 'otCin', 'gap', 'perDiem'].forEach(k => {
           r[k] = Math.round((r[k] * mult) / 50) * 50;
         });
       });
-      if (!ShiftDB.state.extras) ShiftDB.state.extras = ShiftDB.defaultExtras();
+      const extras = ShiftDB.getProjectExtras();
       ['controlPRR', 'loadLight', 'loadGrip'].forEach(k => {
-        ShiftDB.state.extras[k] = Math.round((ShiftDB.state.extras[k] * mult) / 50) * 50;
+        extras[k] = Math.round((extras[k] * mult) / 50) * 50;
       });
       ShiftDB.save();
       this.refreshAll();
     };
 
+    const resetPriceBtn = document.getElementById('resetProjectPriceBtn');
+    if (resetPriceBtn) {
+      resetPriceBtn.onclick = () => {
+        const proj = ShiftDB.getActiveProject();
+        if (!confirm(`Сбросить прайс проекта «${proj.name}» к стандартным ставкам по умолчанию?`)) return;
+        ShiftDB.resetProjectPrice(proj);
+        this.applyPersonRatesToForm();
+        this.refreshAll();
+      };
+    }
+
     ['exControlPRR', 'exLoadLight', 'exLoadGrip'].forEach(id => {
       document.getElementById(id).onchange = (e) => {
-        if (!ShiftDB.state.extras) ShiftDB.state.extras = ShiftDB.defaultExtras();
+        ShiftDB.recordHistory();
+        const extras = ShiftDB.getProjectExtras();
         const map = { exControlPRR: 'controlPRR', exLoadLight: 'loadLight', exLoadGrip: 'loadGrip' };
-        ShiftDB.state.extras[map[id]] = Math.max(0, Number(e.target.value) || 0);
+        extras[map[id]] = Math.max(0, Number(e.target.value) || 0);
         ShiftDB.save();
         this.updateLivePreview();
       };
@@ -703,11 +940,12 @@ const App = {
       reader.onload = () => {
         try {
           const parsed = JSON.parse(reader.result);
-          if (!parsed.projects || !parsed.roles) throw new Error();
-          ShiftDB.state = parsed;
-          ShiftDB.save(false);
+          if (!parsed || typeof parsed !== 'object' || !parsed.projects) throw new Error();
+          ShiftDB.importStateFromBackup(parsed);
+          this.selectedPersonId = null;
+          this.resetShiftEditor(false);
           this.refreshAll();
-          alert('База успешно восстановлена!');
+          alert('База успешно восстановлена и смигрирована!');
         } catch {
           alert('Неверный формат файла бэкапа');
         }
@@ -744,120 +982,28 @@ const App = {
       alert('База сброшена до заводских настроек.');
     };
 
-    document.getElementById('exportExcelBtn').onclick = () => this.exportProjectExcel();
-  },
-
-  exportProjectExcel() {
-    const proj = ShiftDB.getActiveProject();
-    if (!proj.entries.length) return alert('В проекте пока нет записей');
-    if (typeof XLSX === 'undefined') return alert('Файл xlsx.full.min.js не найден');
-
-    const sorted = [...proj.entries].sort((a, b) => a.date.localeCompare(b.date));
-    const todayStr = this.formatDateEU(new Date().toISOString().slice(0, 10));
-    let totalSum = 0;
-    let totalRentalSum = 0;
-
-    const sheet1Rows = [
-      [`СМЕТА: ${proj.name.toUpperCase()} (${todayStr})`], [],
-      ['Дата', 'ФИО', 'Должность', 'Смена', 'Время', 'Ставка', 'П-ка ×1', 'П-ка ×2', 'П-ка ×4', 'Погр. (ч)', 'Погр. рентал (₽)', 'Разрыв', 'Суточные', 'Транспорт', 'Итого (₽)', 'Комментарий']
-    ];
-
-    const summaryMap = {};
-    let prevDate = null;
-
-    sorted.forEach(e => {
-      if (prevDate && prevDate !== e.date) sheet1Rows.push([]);
-      prevDate = e.date;
-      totalSum += e.calc.total;
-
-      if (e.isRental) {
-        totalRentalSum += e.calc.total;
-        sheet1Rows.push([
-          this.formatDateEU(e.date), 'Рентал (ПРР)', e.roleName,
-          'ПРР', '—', 0,
-          0, 0, 0,
-          0, e.calc.total, 0,
-          0, 0, e.calc.total,
-          e.comment || ''
-        ]);
-        return;
-      }
-
-      const shiftLabel = e.isScout
-        ? `Скаут ${e.category === 'ad' ? 'Рекл' : 'Кино'}`
-        : `${e.shiftHours}ч ${e.category === 'ad' ? 'Рекл' : 'Кино'}`;
-      const timeLabel = `${e.startTime}-${e.endTime}${e.plus24 ? ' (+24ч)' : ''}`;
-
-      sheet1Rows.push([
-        this.formatDateEU(e.date), e.personName, e.roleName,
-        shiftLabel, timeLabel, e.baseRate,
-        e.calc.ot.h1, e.calc.ot.h2, e.calc.ot.h4,
-        e.loadHours || 0, 0, e.gapHours || 0,
-        e.hasPerDiem ? e.perDiemRate : 0,
-        (e.transport || 0) + (e.taxi || 0), e.calc.total,
-        e.comment || ''
-      ]);
-
-      if (!summaryMap[e.personId]) {
-        summaryMap[e.personId] = { name: e.personName, role: e.roleName, shifts: 0, otHours: 0, loadHours: 0, total: 0 };
-      }
-      summaryMap[e.personId].shifts += 1;
-      summaryMap[e.personId].otHours += e.calc.ot.totalOtHours;
-      summaryMap[e.personId].loadHours += (e.loadHours || 0);
-      summaryMap[e.personId].total += e.calc.total;
-    });
-
-    sheet1Rows.push([], ['ИТОГО ПО ПРОЕКТУ:', '', '', '', '', '', '', '', '', '', totalRentalSum, '', '', '', totalSum, '']);
-
-    const sheet2Rows = [
-      [`СВОДКА ПО ПЕРСОНАЛУ: ${proj.name.toUpperCase()} (${todayStr})`], [],
-      ['ФИО', 'Должность', 'Смен', 'П-ка (ч)', 'Погр. (ч)', 'Итого (₽)']
-    ];
-    Object.values(summaryMap).forEach(s => {
-      sheet2Rows.push([s.name, s.role, s.shifts, s.otHours, s.loadHours, s.total]);
-    });
-    if (totalRentalSum > 0) {
-      sheet2Rows.push(['Погрузка от рентала (ПРР)', 'Свет / Грип', '', '', '', totalRentalSum]);
-    }
-    sheet2Rows.push([], ['ВСЕГО:', '', '', '', '', totalSum]);
-
-    const border = { top: { style: 'thin', color: { rgb: 'CBD5E1' } }, bottom: { style: 'thin', color: { rgb: 'CBD5E1' } }, left: { style: 'thin', color: { rgb: 'CBD5E1' } }, right: { style: 'thin', color: { rgb: 'CBD5E1' } } };
-    const stTitle = { font: { bold: true, sz: 13, color: { rgb: '1E293B' } } };
-    const stHead = { font: { bold: true, sz: 10, color: { rgb: 'FFFFFF' } }, fill: { fgColor: { rgb: '27272A' } }, alignment: { horizontal: 'center', vertical: 'center', wrapText: true }, border };
-    const stCell = { font: { sz: 10, color: { rgb: '18181B' } }, alignment: { vertical: 'center' }, border };
-    const stTotal = { font: { bold: true, sz: 11, color: { rgb: '18181B' } }, fill: { fgColor: { rgb: 'FDE68A' } }, alignment: { vertical: 'center' }, border };
-
-    const styleSheet = (ws, rows, widths, moneyCols) => {
-      ws['!cols'] = widths.map(w => ({ wch: w }));
-      ws['!rows'] = rows.map((_, r) => ({ hpt: r === 0 ? 24 : r === 2 ? 28 : 20 }));
-      const lastRow = rows.length - 1;
-      Object.keys(ws).forEach(addr => {
-        if (addr[0] === '!') return;
-        const { r, c } = XLSX.utils.decode_cell(addr);
-        if (r === 0) ws[addr].s = stTitle;
-        else if (r === 2) ws[addr].s = stHead;
-        else if (r === lastRow) ws[addr].s = stTotal;
-        else if (rows[r] && rows[r].length) ws[addr].s = stCell;
-        if (ws[addr].t === 'n' && moneyCols.includes(c)) ws[addr].z = '#,##0';
-      });
+    document.getElementById('exportExcelBtn').onclick = () => {
+      const proj = ShiftDB.getActiveProject();
+      const filtered = typeof DiaryUI !== 'undefined' ? DiaryUI.getFilteredEntries(proj) : proj.entries;
+      const isFiltered = typeof DiaryUI !== 'undefined' ? DiaryUI.isFilterActive() : false;
+      const filterDesc = typeof DiaryUI !== 'undefined' ? DiaryUI.getFilterDescription(proj) : '';
+      ShiftExcel.exportFiltered(proj, filtered, isFiltered, filterDesc);
     };
-
-    const wb = XLSX.utils.book_new();
-    const ws1 = XLSX.utils.aoa_to_sheet(sheet1Rows);
-    const ws2 = XLSX.utils.aoa_to_sheet(sheet2Rows);
-    styleSheet(ws1, sheet1Rows, [10, 15, 14, 12, 14, 10, 7, 7, 7, 8, 12, 8, 10, 10, 12, 22], [5, 10, 12, 13, 14]);
-    styleSheet(ws2, sheet2Rows, [20, 15, 8, 9, 9, 13], [5]);
-
-    XLSX.utils.book_append_sheet(wb, ws1, 'Смета');
-    XLSX.utils.book_append_sheet(wb, ws2, 'Сводка по персоналу');
-    XLSX.writeFile(wb, `Смета_${proj.name}_${todayStr}.xlsx`);
   },
 
   refreshAll() {
     const proj = ShiftDB.getActiveProject();
-    const extras = ShiftDB.state.extras || ShiftDB.defaultExtras();
+    const roles = ShiftDB.getProjectRoles(proj);
+    const extras = ShiftDB.getProjectExtras(proj);
+
     document.getElementById('shiftDateDisplay').textContent = this.formatDateEU(document.getElementById('shiftDate').value);
     document.getElementById('backupLed').classList.toggle('dirty', !!ShiftDB.state.dirtyBackup);
+    this.updateHistoryButtons();
+
+    const priceTitleEl = document.getElementById('priceProjectTitle');
+    if (priceTitleEl) {
+      priceTitleEl.textContent = `Прайс проекта: ${proj.name}`;
+    }
 
     const hasPeople = ShiftDB.state.people.length > 0;
     document.getElementById('personSearchInput').classList.toggle('hidden', !hasPeople);
@@ -865,7 +1011,7 @@ const App = {
 
     const sel = document.getElementById('projectSelect');
     sel.innerHTML = Object.values(ShiftDB.state.projects)
-      .map(p => `<option value="${p.id}" ${p.id === proj.id ? 'selected' : ''}>${p.name}</option>`).join('');
+      .map(p => `<option value="${this.escapeHtml(p.id)}" ${p.id === proj.id ? 'selected' : ''}>${this.escapeHtml(p.name)}</option>`).join('');
 
     document.querySelectorAll('#lunchModeSwitch button').forEach(b => b.classList.toggle('active', b.dataset.val === proj.lunchMode));
     document.querySelectorAll('#roundModeSwitch button').forEach(b => b.classList.toggle('active', Number(b.dataset.val) === proj.roundStep));
@@ -880,110 +1026,32 @@ const App = {
     document.getElementById('exLoadGrip').value = extras.loadGrip;
 
     const roleSel = document.getElementById('pRoleSelect');
-    roleSel.innerHTML = ShiftDB.state.roles.map(r => `<option value="${r.id}">${r.name}</option>`).join('');
+    roleSel.innerHTML = roles.map(r => `<option value="${this.escapeHtml(r.id)}">${this.escapeHtml(r.name)}</option>`).join('');
 
-    this.renderDiaryTable();
+    if (typeof DiaryUI !== 'undefined') {
+      DiaryUI.render();
+    }
     this.renderPeopleList();
     this.renderPriceTable();
     this.updateLivePreview();
   },
 
-  renderDiaryTable() {
-    const proj = ShiftDB.getActiveProject();
-    const tbody = document.querySelector('#diaryTable tbody');
-    const sorted = [...proj.entries].sort((a, b) => b.date.localeCompare(a.date));
-    let totalSum = 0;
-
-    const dayTotals = {};
-    sorted.forEach(e => {
-      dayTotals[e.date] = (dayTotals[e.date] || 0) + e.calc.total;
-      totalSum += e.calc.total;
-    });
-
-    let lastDate = null;
-    const htmlRows = [];
-
-    sorted.forEach(e => {
-      if (e.date !== lastDate) {
-        lastDate = e.date;
-        htmlRows.push(`<tr class="day-divider-row">
-          <td colspan="9">Дата: ${this.formatDateEU(e.date)} — Итого за день: ${dayTotals[e.date].toLocaleString('ru-RU')} ₽</td>
-        </tr>`);
-      }
-
-      const commentHtml = e.comment ? `<span class="entry-comment-tag">${e.comment}</span>` : '';
-
-      if (e.isRental) {
-        htmlRows.push(`<tr>
-          <td>${this.formatDateEU(e.date)}</td>
-          <td><b>Рентал (ПРР)</b><br><small>${e.roleName}</small>${commentHtml}</td>
-          <td>ПРР</td>
-          <td>—</td>
-          <td>Фикс рентала</td>
-          <td>—</td>
-          <td>—</td>
-          <td><b>${e.calc.total.toLocaleString('ru-RU')} ₽</b></td>
-          <td style="white-space:nowrap;">
-            <button class="metal-btn" onclick="App.editEntry('${e.id}')" title="Редактировать">✎</button>
-            <button class="metal-btn" onclick="App.deleteEntry('${e.id}')" title="Удалить">✕</button>
-          </td>
-        </tr>`);
-        return;
-      }
-
-      const loadParts = [];
-      if (e.loadHours) loadParts.push(`Погр: ${e.loadHours}ч`);
-      if (e.controlLoad) loadParts.push('Контр. погр.');
-      if (e.controlUnload) loadParts.push('Контр. разгр.');
-
-      const otText = `П-ка: ${e.calc.ot.totalOtHours}ч` + (loadParts.length ? ` | ${loadParts.join(', ')}` : '');
-      const extras = (e.hasPerDiem ? e.perDiemRate : 0) + (e.transport || 0) + (e.taxi || 0);
-      const shiftTypeTxt = e.isScout ? 'Скаут' : `${e.shiftHours}ч`;
-
-      htmlRows.push(`<tr>
-        <td>${this.formatDateEU(e.date)}</td>
-        <td><b>${e.personName}</b><br><small>${e.roleName}${e.isDay7 ? ' (7-й дн ×2)' : ''}</small>${commentHtml}</td>
-        <td>${shiftTypeTxt}</td>
-        <td>${e.startTime}–${e.endTime}${e.plus24 ? ' (+24ч)' : ''}</td>
-        <td>${otText}</td>
-        <td>${e.gapHours ? e.gapHours + 'ч' : '—'}</td>
-        <td>${extras ? extras + ' ₽' : '—'}</td>
-        <td><b>${e.calc.total.toLocaleString('ru-RU')} ₽</b></td>
-        <td style="white-space:nowrap;">
-          <button class="metal-btn" onclick="App.editEntry('${e.id}')" title="Редактировать">✎</button>
-          <button class="metal-btn" onclick="App.deleteEntry('${e.id}')" title="Удалить">✕</button>
-        </td>
-      </tr>`);
-    });
-
-    tbody.innerHTML = htmlRows.join('');
-    document.getElementById('projectSummary').textContent =
-      `Проект: ${proj.name} | Записей: ${sorted.length} | Итого смета: ${totalSum.toLocaleString('ru-RU')} ₽`;
-  },
-
-  deleteEntry(id) {
-    if (!confirm('Удалить запись из дневника?')) return;
-    const proj = ShiftDB.getActiveProject();
-    proj.entries = proj.entries.filter(e => e.id !== id);
-    ShiftDB.save();
-    this.refreshAll();
-  },
-
   renderPeopleList() {
     const q = document.getElementById('filterPeopleInput').value.trim().toLowerCase();
     const box = document.getElementById('peopleList');
+    const roles = ShiftDB.getProjectRoles();
     const list = ShiftDB.state.people.filter(p => {
-      const role = ShiftDB.state.roles.find(r => r.id === p.roleId)?.name || '';
+      const role = roles.find(r => r.id === p.roleId)?.name || '';
       return p.name.toLowerCase().includes(q) || (p.phone || '').toLowerCase().includes(q) || role.toLowerCase().includes(q);
     });
 
     box.innerHTML = list.map(p => {
-      const role = ShiftDB.state.roles.find(r => r.id === p.roleId)?.name || '';
+      const role = roles.find(r => r.id === p.roleId)?.name || '';
       return `<div class="person-card">
-        <div><b>${p.name}</b> — ${role} <small>(${p.phone || 'без тел.'})</small></div>
+        <div><b>${this.escapeHtml(p.name)}</b> — ${this.escapeHtml(role)} <small>(${this.escapeHtml(p.phone || 'без тел.')})</small></div>
         <div>
-          <button class="metal-btn" onclick="App.editPerson('${p.id}')">Изм.</button>
-          <button class="metal-btn" onclick="App.deletePerson('${p.id}')">✕</button>
+          <button class="metal-btn" onclick="App.editPerson('${this.escapeHtml(p.id)}')">Изм.</button>
+          <button class="metal-btn" onclick="App.deletePerson('${this.escapeHtml(p.id)}')">✕</button>
         </div>
       </div>`;
     }).join('') || 'Список пуст. Добавьте первого сотрудника выше.';
@@ -1008,6 +1076,7 @@ const App = {
 
   deletePerson(id) {
     if (!confirm('Удалить сотрудника из базы?')) return;
+    ShiftDB.recordHistory();
     ShiftDB.state.people = ShiftDB.state.people.filter(p => p.id !== id);
     ShiftDB.save();
     this.refreshAll();
@@ -1015,26 +1084,33 @@ const App = {
 
   renderPriceTable() {
     const tbody = document.querySelector('#priceTable tbody');
-    tbody.innerHTML = ShiftDB.state.roles.map(r => `<tr>
-      <td><b>${r.name}</b></td>
+    const roles = ShiftDB.getProjectRoles();
+    tbody.innerHTML = roles.map(r => `<tr>
+      <td><b>${this.escapeHtml(r.name)}</b></td>
       ${['rateAd', 'rateCin', 'otAd', 'otCin', 'gap', 'perDiem'].map(k =>
-        `<td><input type="number" value="${r[k]}" style="width:85px;" onchange="App.updateRoleRate('${r.id}','${k}',this.value)" /></td>`
+        `<td><input type="number" value="${r[k]}" style="width:85px;" onchange="App.updateRoleRate('${this.escapeHtml(r.id)}','${k}',this.value)" /></td>`
       ).join('')}
-      <td><button class="metal-btn" onclick="App.deleteRole('${r.id}')">✕</button></td>
+      <td><button class="metal-btn" onclick="App.deleteRole('${this.escapeHtml(r.id)}')">✕</button></td>
     </tr>`).join('');
   },
 
   updateRoleRate(roleId, field, val) {
-    const role = ShiftDB.state.roles.find(r => r.id === roleId);
+    const roles = ShiftDB.getProjectRoles();
+    const role = roles.find(r => r.id === roleId);
     if (role) {
+      ShiftDB.recordHistory();
       role[field] = Number(val) || 0;
       ShiftDB.save();
+      this.applyPersonRatesToForm();
     }
   },
 
   deleteRole(roleId) {
-    if (!confirm('Удалить должность из прайса?')) return;
-    ShiftDB.state.roles = ShiftDB.state.roles.filter(r => r.id !== roleId);
+    if (!confirm('Удалить должность из прайса проекта?')) return;
+    const proj = ShiftDB.getActiveProject();
+    if (proj.roles.length <= 1) return alert('В прайсе должна оставаться хотя бы одна должность');
+    ShiftDB.recordHistory();
+    proj.roles = proj.roles.filter(r => r.id !== roleId);
     ShiftDB.save();
     this.refreshAll();
   }
