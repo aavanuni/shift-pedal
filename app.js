@@ -37,7 +37,7 @@ const App = {
       .replace(/'/g, '&#39;');
   },
 
-  init() {
+  async init() {
     ShiftDB.load();
     this.requestPersistence();
     this.initTabs();
@@ -56,6 +56,16 @@ const App = {
     this.updatePlus24Hint();
     this.switchTab('diary');
 
+    if (typeof ShiftDB.restoreFromIndexedDBIfNeeded === 'function') {
+      const restored = await ShiftDB.restoreFromIndexedDBIfNeeded();
+      if (restored) {
+        this.selectedPersonId = null;
+        this.resetShiftEditor(false);
+        this.refreshAll();
+      }
+    }
+    this.updateLocalFileUI();
+
     if ('serviceWorker' in navigator) {
       let refreshing = false;
       navigator.serviceWorker.addEventListener('controllerchange', () => {
@@ -63,7 +73,7 @@ const App = {
         refreshing = true;
         window.location.reload();
       });
-      navigator.serviceWorker.register('./sw.js?v=1.3.1').catch(() => {});
+      navigator.serviceWorker.register('./sw.js?v=1.4.1').catch(() => {});
     }
   },
 
@@ -82,16 +92,52 @@ const App = {
       if (navigator.storage && navigator.storage.persist) {
         const granted = await navigator.storage.persist();
         el.textContent = granted
-          ? 'Защита памяти браузера активна (Persistent Storage включён) + работает двойная теневая копия.'
-          : 'Работает двойная теневая копия в памяти браузера. Рекомендуем регулярно скачивать файл бэкапа.';
+          ? 'IndexedDB + Persistent Storage активны: данные защищены от очистки системой.'
+          : 'IndexedDB активна (двойное локальное хранение). Для полной гарантии привяжите файл ниже.';
       } else {
-        el.textContent = 'Работает двойная теневая копия в памяти браузера.';
+        el.textContent = 'IndexedDB активна (локальное хранилище устройства).';
       }
     } catch (e) {}
   },
 
+  updateLocalFileUI() {
+    if (typeof ShiftDB === 'undefined' || typeof ShiftDB.getLinkedFileStatus !== 'function') return;
+    const info = ShiftDB.getLinkedFileStatus();
+    const statusEl = document.getElementById('linkedFileStatusText')
+      || document.getElementById('fileSyncStatus')
+      || document.getElementById('localFileStatus');
+    const linkBtn = document.getElementById('linkLocalFileBtn');
+    const syncBtn = document.getElementById('syncLocalFileBtn');
+    const unlinkBtn = document.getElementById('unlinkLocalFileBtn');
+
+    if (!info.supported) {
+      if (linkBtn) linkBtn.classList.add('hidden');
+      if (syncBtn) syncBtn.classList.add('hidden');
+      if (unlinkBtn) unlinkBtn.classList.add('hidden');
+      if (statusEl) {
+        statusEl.textContent = 'Автозапись в файл на диске доступна в Chrome/Edge на компьютере. На телефоне и в Safari используйте «Поделиться бэкапом» или «Скачать бэкап».';
+      }
+      return;
+    }
+
+    if (linkBtn) linkBtn.classList.remove('hidden');
+
+    if (info.linked) {
+      if (statusEl) {
+        statusEl.textContent = `Привязан файл: ${info.fileName}${info.lastSync ? ` (сохранено в ${info.lastSync})` : ''}`;
+      }
+      if (linkBtn) linkBtn.textContent = 'Сменить файл (.json)';
+      if (syncBtn) syncBtn.classList.remove('hidden');
+      if (unlinkBtn) unlinkBtn.classList.remove('hidden');
+    } else {
+      if (statusEl) statusEl.textContent = 'Файл автосохранения на диске не привязан';
+      if (linkBtn) linkBtn.textContent = 'Привязать файл автосохранения (.json)';
+      if (syncBtn) syncBtn.classList.add('hidden');
+      if (unlinkBtn) unlinkBtn.classList.add('hidden');
+    }
+  },
+
   // --- УПРАВЛЕНИЕ ОТОБРАЖЕНИЕМ ВЕРХНЕГО БЛОКА ПРОЕКТА ---
-  // В "Дневнике" виден полностью, в "Прайсе" — только компактная строка проекта, в "Персонале" и "Бэкапе" скрыт
   updateProjectFaceplateVisibility(tabName) {
     const faceplate = document.getElementById('projectFaceplate');
     const switchesRack = document.getElementById('projectSwitchesRack');
@@ -731,7 +777,6 @@ const App = {
     if (refresh) this.updateLivePreview();
   },
 
-  // Скопировать состав предыдущего дня: базовое время без переработок + сброс разовых допов
   copyPreviousDay() {
     const proj = ShiftDB.getActiveProject();
     const extras = ShiftDB.getProjectExtras(proj);
@@ -836,8 +881,24 @@ const App = {
 
       if (editId) {
         const idx = ShiftDB.state.people.findIndex(p => p.id === editId);
-        if (idx >= 0) ShiftDB.state.people[idx] = personObj;
+        if (idx >= 0) {
+          const prev = ShiftDB.state.people[idx];
+          personObj.nameEdited = prev.nameEdited || (prev.name !== personObj.name);
+          ShiftDB.state.people[idx] = personObj;
+          const roles = ShiftDB.getProjectRoles();
+          const newRoleName = roles.find(r => r.id === personObj.roleId)?.name || '';
+          Object.values(ShiftDB.state.projects).forEach(proj => {
+            (proj.entries || []).forEach(ent => {
+              if (!ent.isRental && ent.personId === editId) {
+                ent.personName = personObj.name;
+                if (newRoleName) ent.roleName = newRoleName;
+                if (personObj.nameEdited) ent.nameEdited = true;
+              }
+            });
+          });
+        }
       } else {
+        personObj.nameEdited = false;
         ShiftDB.state.people.push(personObj);
       }
 
@@ -933,6 +994,58 @@ const App = {
       this.refreshAll();
     };
 
+    const linkBtn = document.getElementById('linkLocalFileBtn');
+    if (linkBtn && typeof ShiftDB.linkLocalFile === 'function') {
+      linkBtn.onclick = async () => {
+        const res = await ShiftDB.linkLocalFile();
+        this.updateLocalFileUI();
+        if (res && res.ok) {
+          this.refreshAll();
+          alert(`Файл «${res.fileName}» привязан. Теперь все изменения дневника будут записываться в него автоматически.`);
+        } else if (res && res.error) {
+          alert(res.error);
+        }
+      };
+    }
+
+    const syncBtn = document.getElementById('syncLocalFileBtn');
+    if (syncBtn && typeof ShiftDB.syncToLinkedFile === 'function') {
+      syncBtn.onclick = async () => {
+        const res = await ShiftDB.syncToLinkedFile(true);
+        this.updateLocalFileUI();
+        if (res && res.ok) {
+          ShiftDB.markBackupClean();
+          this.refreshAll();
+        } else if (res && res.error) {
+          alert(res.error);
+        }
+      };
+    }
+
+    const unlinkBtn = document.getElementById('unlinkLocalFileBtn');
+    if (unlinkBtn && typeof ShiftDB.unlinkLocalFile === 'function') {
+      unlinkBtn.onclick = async () => {
+        await ShiftDB.unlinkLocalFile();
+        this.updateLocalFileUI();
+      };
+    }
+
+    const shareBtn = document.getElementById('shareLocalFileBtn');
+    if (shareBtn && typeof ShiftDB.shareBackupFile === 'function') {
+      shareBtn.onclick = async () => {
+        const dateTag = this.formatDateEU(new Date().toISOString().slice(0, 10)).replace(/\./g, '-');
+        const res = await ShiftDB.shareBackupFile(`shift_amp_backup_${dateTag}.json`);
+        if (res && res.ok) {
+          ShiftDB.markBackupClean();
+          this.refreshAll();
+        } else if (res && res.fallback) {
+          this.downloadJsonFile(`shift_amp_backup_${dateTag}.json`);
+          ShiftDB.markBackupClean();
+          this.refreshAll();
+        }
+      };
+    }
+
     document.getElementById('uploadBackupInput').onchange = (e) => {
       const file = e.target.files[0];
       if (!file) return;
@@ -999,6 +1112,7 @@ const App = {
     document.getElementById('shiftDateDisplay').textContent = this.formatDateEU(document.getElementById('shiftDate').value);
     document.getElementById('backupLed').classList.toggle('dirty', !!ShiftDB.state.dirtyBackup);
     this.updateHistoryButtons();
+    this.updateLocalFileUI();
 
     const priceTitleEl = document.getElementById('priceProjectTitle');
     if (priceTitleEl) {

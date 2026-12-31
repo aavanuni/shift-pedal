@@ -3,44 +3,38 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <meta name="theme-color" content="#09090B" />
+  <meta name="theme-color" content="#181A1B" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>SHIFT-AMP</title>
-  <link rel="manifest" href="./manifest.json?v=1.3.1" />
-  <link rel="apple-touch-icon" href="./icon-512.png" />
-  <link rel="stylesheet" href="./style.css?v=1.3.1" />
+  <title>SHIFT-AMP — Дневник смен (v1.4)</title>
+  <link rel="manifest" href="./manifest.json?v=1.4.1" />
+  <link rel="apple-touch-icon" href="./icon.png?v=1.4.1" />
+  <link rel="stylesheet" href="./style.css?v=1.4.1" />
 </head>
 <body>
   <div class="pedal-chassis">
     <!-- ВЕРХНЯЯ ПАНЕЛЬ -->
     <header class="top-bar">
       <div class="brand">
-        <span class="led-dot active" title="Питание в норме"></span>
-        <div>
-          <h1>SHIFT-AMP</h1>
-          <small>v1.3.1</small>
-        </div>
+        <span class="led-dot active"></span>
+        <h1>SHIFT-AMP</h1>
+        <small>v1.4</small>
       </div>
-
       <div class="top-right-controls">
         <div class="history-btns">
-          <button type="button" id="undoBtn" class="metal-btn history-btn" title="Отменить (Ctrl+Z)" disabled>↶</button>
-          <button type="button" id="redoBtn" class="metal-btn history-btn" title="Повторить (Ctrl+Shift+Z)" disabled>↷</button>
+          <button type="button" id="undoBtn" class="metal-btn history-btn" title="Отменить действие (Ctrl/Cmd+Z)" disabled>↶</button>
+          <button type="button" id="redoBtn" class="metal-btn history-btn" title="Вернуть действие (Ctrl/Cmd+Shift+Z)" disabled>↷</button>
         </div>
-
         <nav class="nav-tabs">
-          <button type="button" class="tab-btn active" data-tab="diary">Дневник</button>
-          <button type="button" class="tab-btn" data-tab="people">Персонал</button>
-          <button type="button" class="tab-btn" data-tab="price">Прайс</button>
-          <button type="button" class="tab-btn" data-tab="backup">
-            Бэкап <span id="backupLed" class="led-dot warn-led" title="Статус резервной копии"></span>
-          </button>
+          <button class="tab-btn active" data-tab="diary">Дневник</button>
+          <button class="tab-btn" data-tab="people">Персонал</button>
+          <button class="tab-btn" data-tab="price">Прайс</button>
+          <button class="tab-btn" data-tab="backup">Бэкап <span id="backupLed" class="led-dot warn-led"></span></button>
         </nav>
       </div>
     </header>
 
-    <!-- БЛОК УПРАВЛЕНИЯ ПРОЕКТОМ -->
+    <!-- БЛОК ПРОЕКТА (В Дневнике — полный, в Прайсе — компактный, в Персонале/Бэкапе — скрыт) -->
     <section id="projectFaceplate" class="yyz-faceplate">
       <div class="project-row">
         <div class="project-select-group">
@@ -48,69 +42,65 @@
           <button type="button" id="renameProjectBtn" class="metal-btn rename-proj-btn" title="Переименовать проект">✎</button>
         </div>
         <input type="text" id="newProjectInput" placeholder="Новый проект..." />
-        <button type="button" id="createProjectBtn" class="metal-btn accent">+ Проект</button>
-        <button type="button" id="exportExcelBtn" class="metal-btn excel-btn">Excel (.xlsx)</button>
+        <button id="createProjectBtn" class="metal-btn accent">+ Проект</button>
+        <button id="exportExcelBtn" class="metal-btn excel-btn">Excel (.xlsx)</button>
       </div>
 
       <div id="projectSwitchesRack" class="switches-rack">
         <div class="switch-unit">
           <span class="silk-label">Режим обедов</span>
           <div class="toggle-group" id="lunchModeSwitch">
-            <button type="button" class="active" data-val="modest">Скромный</button>
-            <button type="button" data-val="greedy">Жадный</button>
-            <button type="button" data-val="supergreedy">Алчный</button>
+            <button data-val="modest" class="active">Скромный</button>
+            <button data-val="greedy">Жадный</button>
+            <button data-val="avaricious">Алчный</button>
           </div>
         </div>
 
         <div class="switch-unit">
           <span class="silk-label">Округление часов</span>
           <div class="toggle-group" id="roundModeSwitch">
-            <button type="button" class="active" data-val="0.5">0,5 ч</button>
-            <button type="button" data-val="1">1 ч</button>
+            <button data-val="0.5" class="active">0,5 ч</button>
+            <button data-val="1">1 ч</button>
           </div>
         </div>
 
         <div class="switch-unit">
           <span class="silk-label">Контроль разрыва (недосып)</span>
           <div class="toggle-group" id="gapToggleSwitch">
-            <button type="button" class="active" data-val="off">Выкл</button>
-            <button type="button" data-val="on">Вкл</button>
+            <button data-val="off" class="active">Выкл</button>
+            <button data-val="on">Вкл</button>
           </div>
           <div id="customGapBox" class="custom-gap-box hidden">
             <span>Мин. отдых (ч):</span>
-            <input type="range" id="customGapRange" min="6" max="16" step="0.5" value="10" />
+            <input type="range" id="customGapRange" class="mixer-fader" min="0" max="20" step="0.5" value="10" />
             <input type="number" id="customGapInput" class="gap-num-input" min="0" max="20" step="0.5" value="10" />
           </div>
         </div>
       </div>
     </section>
 
-    <!-- ВКЛАДКА 1: ДНЕВНИК СМЕН -->
+    <!-- ВКЛАДКА 1: ДНЕВНИК -->
     <main id="tab-diary" class="tab-panel active">
-      <div class="rack-module">
-        <input type="hidden" id="editingEntryId" value="" />
-
+      <section class="rack-module">
+        <!-- Дата, комментарий, скопировать состав и кнопка сворачивания формы -->
         <div class="date-controls">
-          <label class="date-col-compact">
-            Дата смены
+          <label class="date-col-compact">Дата смены
             <div class="date-picker-wrap">
               <span id="shiftDateDisplay">--.--.--</span>
               <input type="date" id="shiftDate" />
             </div>
           </label>
-
-          <label class="comment-col-grow">
-            Комментарий / тег
-            <input type="text" id="shiftComment" placeholder="Напр. Павильон, Натура, Рентал..." />
+          <label class="comment-col-grow">Комментарий / тег
+            <input type="text" id="shiftComment" placeholder="Напр. Павильон, Натура..." />
           </label>
-
-          <button type="button" id="copyPrevDayBtn" class="metal-btn">Скопировать состав</button>
-          <button type="button" id="toggleFormCollapseBtn" class="metal-btn">Свернуть ▴</button>
+          <button id="copyPrevDayBtn" class="metal-btn">Скопировать состав</button>
+          <button type="button" id="toggleFormCollapseBtn" class="metal-btn" title="Свернуть или развернуть форму ввода">Свернуть ▴</button>
         </div>
 
         <div id="shiftFormBody">
+          <!-- Поиск сотрудника или подсказка при пустой базе -->
           <div class="search-person-box">
-            <input type="text" id="personSearchInput" placeholder="Поиск сотрудника по ФИО, должности или телефону..." autocomplete="off" />
+            <input type="text" id="personSearchInput" placeholder="Поиск сотрудника по имени или должности..." autocomplete="off" />
             <button type="button" id="emptyPeopleTooltip" class="empty-people-tooltip hidden">
               База персонала пуста. Нажмите здесь, чтобы добавить первого сотрудника →
             </button>
@@ -122,11 +112,12 @@
             <span id="streakBadge" class="streak-badge hidden"></span>
           </div>
 
+          <!-- 3 компактных переключателя в один ряд -->
           <div class="toggles-3-row">
             <div class="toggle-unit">
               <span class="silk-label light">Формат</span>
               <div class="toggle-group" id="formatSwitch">
-                <button type="button" class="active" data-val="ad">Реклама</button>
+                <button type="button" data-val="ad" class="active">Реклама</button>
                 <button type="button" data-val="cinema">Кино</button>
               </div>
             </div>
@@ -134,7 +125,7 @@
             <div class="toggle-unit" id="timeOfDayUnit">
               <span class="silk-label light">Время суток</span>
               <div class="toggle-group" id="timeOfDaySwitch">
-                <button type="button" class="active" data-val="day">День</button>
+                <button type="button" data-val="day" class="active">День</button>
                 <button type="button" data-val="night">Ночь</button>
               </div>
             </div>
@@ -142,31 +133,26 @@
             <div class="toggle-unit">
               <span class="silk-label light">Тип выхода</span>
               <div class="toggle-group" id="dayTypeSwitch">
-                <button type="button" class="active" data-val="shift">Смена</button>
-                <button type="button" data-val="scout">Скаут 50%</button>
+                <button type="button" data-val="shift" class="active">Смена</button>
+                <button type="button" data-val="scout">Скаут</button>
               </div>
             </div>
           </div>
 
+          <!-- Время +24 ч и микшерный фейдер погрузки / разгрузки -->
           <div class="time-pot-row">
             <div class="time-inputs-plus24">
-              <label>
-                Начало
-                <input type="time" id="startTime" value="08:00" />
-              </label>
-              <button type="button" id="btnPlus24" class="plus24-btn" title="Окончание на вторые сутки (+24 ч)">+24 ч</button>
-              <label>
-                Конец
-                <input type="time" id="endTime" value="18:00" />
-              </label>
+              <label>Начало <input type="time" id="startTime" value="08:00" /></label>
+              <button type="button" id="btnPlus24" class="plus24-btn" title="Окончание смены на следующие сутки">+24 ч</button>
+              <label>Конец <input type="time" id="endTime" value="18:00" /></label>
             </div>
 
             <div class="fader-unit">
               <div class="fader-top-bar">
                 <span class="silk-label light">Погрузка / разгрузка</span>
                 <div class="rental-load-btns">
-                  <button type="button" id="btnLoadLight" class="led-toggle sm"><span class="led"></span>Погрузка Свет</button>
-                  <button type="button" id="btnLoadGrip" class="led-toggle sm"><span class="led"></span>Погрузка Грип</button>
+                  <button type="button" id="btnLoadLight" class="led-toggle sm"><span class="led"></span> Погрузка Свет</button>
+                  <button type="button" id="btnLoadGrip" class="led-toggle sm"><span class="led"></span> Погрузка Грип</button>
                 </div>
               </div>
               <div class="fader-slider-row">
@@ -176,116 +162,114 @@
             </div>
           </div>
 
+          <!-- Тумблеры опций -->
           <div class="led-buttons-row">
-            <button type="button" id="btnLunch1" class="led-toggle"><span class="led"></span>Текущий обед (+1ч)</button>
-            <button type="button" id="btnLunch2" class="led-toggle"><span class="led"></span>Поздний обед (+1ч)</button>
-            <button type="button" id="btnPerDiem" class="led-toggle"><span class="led"></span>Суточные</button>
-            <button type="button" id="btnDay7" class="led-toggle"><span class="led"></span>7-й день (×2)</button>
-            <button type="button" id="btnControlLoad" class="led-toggle"><span class="led"></span>Контроль погрузки</button>
-            <button type="button" id="btnControlUnload" class="led-toggle"><span class="led"></span>Контроль разгрузки</button>
+            <button type="button" id="btnLunch1" class="led-toggle"><span class="led"></span> Текущий обед (+1ч)</button>
+            <button type="button" id="btnLunch2" class="led-toggle"><span class="led"></span> Поздний обед (+1ч)</button>
+            <button type="button" id="btnPerDiem" class="led-toggle"><span class="led"></span> Суточные</button>
+            <button type="button" id="btnDay7" class="led-toggle"><span class="led"></span> 7-й день (×2)</button>
+            <button type="button" id="btnControlLoad" class="led-toggle"><span class="led"></span> Контроль погрузки</button>
+            <button type="button" id="btnControlUnload" class="led-toggle"><span class="led"></span> Контроль разгрузки</button>
           </div>
 
-          <div class="rates-grid">
-            <label>Ставка смены (₽)<input type="number" id="inBaseRate" value="0" /></label>
-            <label>Ставка п-ки (₽/ч)<input type="number" id="inOtRate" value="0" /></label>
-            <label>Ставка разрыва (₽/ч)<input type="number" id="inGapRate" value="0" /></label>
-            <label>Суточные (₽)<input type="number" id="inPerDiemRate" value="0" /></label>
-            <label>Такси (₽)<input type="number" id="inTaxi" value="0" /></label>
-            <label>Доп. тр. (₽)<input type="number" id="inTransport" value="0" /></label>
+          <!-- Ставки и транспорт -->
+          <div class="controls-grid">
+            <label>Ставка смены (₽) <input type="number" id="inBaseRate" value="0" /></label>
+            <label>Ставка п-ки (₽/ч) <input type="number" id="inOtRate" value="0" /></label>
+            <label>Ставка разрыва (₽/ч) <input type="number" id="inGapRate" value="0" /></label>
+            <label>Суточные (₽) <input type="number" id="inPerDiemRate" value="0" /></label>
+            <label>Такси (₽) <input type="number" id="inTaxi" value="0" /></label>
+            <label>Доп. тр. (₽) <input type="number" id="inTransport" value="0" /></label>
           </div>
 
+          <input type="hidden" id="editingEntryId" value="" />
           <div class="submit-row">
             <div id="livePreview" class="live-preview">Предрасчёт: 0 ₽</div>
             <div class="action-btns">
-              <button type="button" id="cancelEditBtn" class="metal-btn hidden">Отмена</button>
-              <button type="button" id="saveShiftBtn" class="metal-btn primary-action">Записать в дневник</button>
+              <button id="cancelEditBtn" class="metal-btn hidden">Отмена</button>
+              <button id="saveShiftBtn" class="metal-btn primary-action">Записать в дневник</button>
             </div>
           </div>
         </div>
-      </div>
+      </section>
 
-      <!-- СВОДКА, ФИЛЬТРЫ И ЖИВОЙ ДНЕВНИК -->
-      <div class="rack-module light-paper">
+      <!-- ТАБЛИЦА ДНЕВНИКА С ФИЛЬТРАМИ И АККОРДЕОНОМ -->
+      <section class="rack-module light-paper">
         <div class="diary-summary-bar">
-          <span id="projectSummary">Проект: Основной проект | Записей: 0 | Итого: 0 ₽</span>
+          <div id="projectSummary">Записей: 0 | Итого: 0 ₽</div>
           <button type="button" id="expandAllDaysBtn" class="metal-btn sm">Развернуть все</button>
         </div>
 
         <div class="diary-filter-bar">
           <select id="filterDiaryPerson" aria-label="Фильтр по сотруднику">
-            <option value="all">Все сотрудники и рентал</option>
+            <option value="">Все сотрудники и рентал</option>
           </select>
-          <input type="date" id="filterDateFrom" title="Дата с" />
-          <input type="date" id="filterDateTo" title="Дата по" />
-          <input type="text" id="filterDiaryQuery" placeholder="Фильтр по тегу / комм..." />
+          <input type="date" id="filterDiaryFrom" aria-label="Дата с" title="Дата с" />
+          <input type="date" id="filterDiaryTo" aria-label="Дата по" title="Дата по" />
+          <input type="text" id="filterDiaryText" placeholder="Поиск по комм./должн..." />
           <button type="button" id="resetDiaryFilterBtn" class="metal-btn sm">Сбросить</button>
         </div>
 
         <div id="diaryAccordion"></div>
-      </div>
+      </section>
     </main>
 
     <!-- ВКЛАДКА 2: ПЕРСОНАЛ -->
-    <section id="tab-people" class="tab-panel">
-      <div class="rack-module">
+    <main id="tab-people" class="tab-panel">
+      <section class="rack-module">
         <h3>Добавить / редактировать сотрудника</h3>
         <input type="hidden" id="editPersonId" value="" />
         <div class="controls-grid">
-          <label>ФИО<input type="text" id="pName" placeholder="Иванов Иван" /></label>
-          <label>Телефон<input type="tel" id="pPhone" placeholder="+7 999 000-00-00" /></label>
-          <label>Должность<select id="pRoleSelect"></select></label>
+          <label>ФИО <input type="text" id="pName" placeholder="Иванов Иван" /></label>
+          <label>Телефон <input type="tel" id="pPhone" placeholder="+7..." /></label>
+          <label>Должность <select id="pRoleSelect"></select></label>
         </div>
-
         <label class="inline-check">
-          <input type="checkbox" id="pCustomRatesCheck" />
-          <span>Индивидуальные ставки (перекрывают прайс проекта)</span>
+          <input type="checkbox" id="pCustomRatesCheck" /> Индивидуальные ставки (перекрывают прайс проекта)
         </label>
-
-        <div id="pCustomRatesBox" class="rates-grid hidden" style="margin-top:10px;">
-          <label>Смена Реклама<input type="number" id="pRateAd" value="0" /></label>
-          <label>Смена Кино<input type="number" id="pRateCin" value="0" /></label>
-          <label>П-ка Реклама<input type="number" id="pOtAd" value="0" /></label>
-          <label>П-ка Кино<input type="number" id="pOtCin" value="0" /></label>
-          <label>Разрыв (₽/ч)<input type="number" id="pGap" value="0" /></label>
-          <label>Суточные<input type="number" id="pPerDiem" value="0" /></label>
+        <div id="pCustomRatesBox" class="rates-grid hidden">
+          <label>Смена Реклама <input type="number" id="pRateAd" /></label>
+          <label>Смена Кино <input type="number" id="pRateCin" /></label>
+          <label>П-ка Реклама <input type="number" id="pOtAd" /></label>
+          <label>П-ка Кино <input type="number" id="pOtCin" /></label>
+          <label>Разрыв (₽/ч) <input type="number" id="pGap" /></label>
+          <label>Суточные <input type="number" id="pPerDiem" /></label>
         </div>
-
-        <div style="margin-top:12px;">
-          <button type="button" id="savePersonBtn" class="metal-btn primary-action">Сохранить сотрудника</button>
+        <div class="submit-row">
+          <button id="savePersonBtn" class="metal-btn primary-action">Сохранить сотрудника</button>
         </div>
-      </div>
+      </section>
 
-      <div class="rack-module light-paper">
+      <section class="rack-module light-paper">
         <h3>База персонала</h3>
-        <input type="text" id="filterPeopleInput" placeholder="Фильтр по ФИО или должности..." style="margin-bottom:10px;" />
+        <input type="text" id="filterPeopleInput" placeholder="Фильтр по имени, телефону или должности..." />
         <div id="peopleList"></div>
-      </div>
-    </section>
+      </section>
+    </main>
 
-    <!-- ВКЛАДКА 3: ПРАЙС -->
-    <section id="tab-price" class="tab-panel">
-      <div class="rack-module light-paper">
+    <!-- ВКЛАДКА 3: ПРАЙС ПРОЕКТА -->
+    <main id="tab-price" class="tab-panel">
+      <section class="rack-module light-paper">
         <div class="price-project-banner">
           <strong id="priceProjectTitle">Прайс проекта: Основной проект</strong>
           <button type="button" id="resetProjectPriceBtn" class="metal-btn sm">Сбросить прайс проекта к дефолтному</button>
         </div>
 
-        <div class="price-toolbar" style="margin-bottom:12px;">
-          <div style="display:flex;gap:6px;flex:1;min-width:220px;">
+        <div class="price-toolbar">
+          <div class="add-role-box">
             <input type="text" id="newRoleName" placeholder="Новая должность..." />
-            <button type="button" id="addRoleBtn" class="metal-btn accent">+ Должность</button>
+            <button id="addRoleBtn" class="metal-btn primary-action">+ Должность</button>
           </div>
           <div class="index-box">
-            <span>Индексация (%):</span>
-            <input type="number" id="indexPercent" value="10" style="width:70px;" />
-            <button type="button" id="applyIndexBtn" class="metal-btn">Применить</button>
+            <label>Индексация (%): <input type="number" id="indexPercent" value="10" style="width:70px;" /></label>
+            <button id="applyIndexBtn" class="metal-btn">Применить</button>
           </div>
         </div>
 
-        <div class="controls-grid" style="margin-bottom:14px;">
-          <label>Контроль ПРР (100%, погр.+разгр.)<input type="number" id="exControlPRR" value="16800" /></label>
-          <label>Погрузка Свет (рентал, фикс)<input type="number" id="exLoadLight" value="60000" /></label>
-          <label>Погрузка Грип (рентал, фикс)<input type="number" id="exLoadGrip" value="32000" /></label>
+        <div class="controls-grid" style="margin: 12px 0;">
+          <label>Контроль ПРР (100%, погр.+разгр.) <input type="number" id="exControlPRR" /></label>
+          <label>Погрузка Свет (рентал, фикс) <input type="number" id="exLoadLight" /></label>
+          <label>Погрузка Грип (рентал, фикс) <input type="number" id="exLoadGrip" /></label>
         </div>
 
         <div class="table-wrap">
@@ -305,44 +289,53 @@
             <tbody></tbody>
           </table>
         </div>
-      </div>
-    </section>
+      </section>
+    </main>
 
-    <!-- ВКЛАДКА 4: БЭКАП -->
-    <section id="tab-backup" class="tab-panel">
-      <div class="rack-module light-paper">
+    <!-- ВКЛАДКА 4: БЭКАП И ОБНОВЛЕНИЕ -->
+    <main id="tab-backup" class="tab-panel">
+      <section class="rack-module light-paper">
+        <h3>Хранение на устройстве (v1.4)</h3>
+        <p id="storageStatusText" style="margin-bottom:6px; font-weight:600;"></p>
+        <p id="localFileStatusText" style="margin-bottom:12px; color:#0F766E; font-weight:700;">Файл автосохранения на диске не привязан</p>
+        <div class="backup-actions" style="margin-bottom: 14px;">
+          <button type="button" id="linkLocalFileBtn" class="metal-btn primary-action">Привязать файл автосохранения (.json)</button>
+          <button type="button" id="syncLocalFileBtn" class="metal-btn hidden">Записать в файл сейчас</button>
+          <button type="button" id="shareLocalFileBtn" class="metal-btn">Поделиться бэкапом (.json)</button>
+          <button type="button" id="unlinkLocalFileBtn" class="metal-btn sm hidden">Отвязать файл</button>
+        </div>
+
+        <hr class="danger-divider" style="margin: 14px 0;" />
+
         <h3>Резервное копирование и обновление</h3>
-        <p id="storageStatusText" style="margin-top:0;margin-bottom:12px;color:#334155;"></p>
-
         <div class="backup-actions">
-          <button type="button" id="downloadBackupBtn" class="metal-btn primary-action">Скачать бэкап (.json)</button>
-          <label class="metal-btn file-label">
-            Загрузить бэкап (.json)
-            <input type="file" id="uploadBackupInput" accept=".json" class="hidden" />
+          <button id="downloadBackupBtn" class="metal-btn primary-action">Скачать бэкап (.json)</button>
+          <label class="metal-btn file-label">Загрузить бэкап (.json)
+            <input type="file" id="uploadBackupInput" accept=".json" hidden />
           </label>
           <button type="button" id="clearCacheBtn" class="metal-btn">Обновить приложение (сброс кэша)</button>
         </div>
 
-        <div class="danger-spacer">
+        <!-- Визуальный изолятор, чтобы кнопка полного сброса базы находилась на расстоянии экрана телефона -->
+        <div class="danger-spacer" aria-hidden="true">
           <hr class="danger-divider" />
         </div>
 
         <div class="danger-zone-box">
-          <strong style="color:#B91C1C;display:block;margin-bottom:6px;">Опасная зона</strong>
-          <p style="margin:0 0 10px;font-size:13px;color:#7F1D1D;">
-            Полная очистка базы удалит все проекты, смены и персонал. Перед удалением система автоматически скачает страховочный файл.
-          </p>
+          <h4 style="margin:0 0 6px; color:#B91C1C;">Опасная зона</h4>
+          <p style="margin:0 0 10px; font-size:12px; color:#7F1D1D;">Полная очистка базы удалит все проекты, смены и персонал. Перед удалением система автоматически скачает страховочный файл.</p>
           <button type="button" id="resetDbBtn" class="metal-btn danger-btn">Сбросить базу с нуля</button>
         </div>
-      </div>
-    </section>
+      </section>
+    </main>
   </div>
 
+  <!-- Локальная библиотека SheetJS для нативного экспорта в .xlsx -->
   <script src="./xlsx.full.min.js?v=1.2.1"></script>
-  <script src="./calc.js?v=1.3.1"></script>
-  <script src="./db.js?v=1.3.1"></script>
-  <script src="./excel.js?v=1.3.1"></script>
-  <script src="./ui-diary.js?v=1.3.1"></script>
-  <script src="./app.js?v=1.3.1"></script>
+  <script src="./calc.js?v=1.4.1"></script>
+  <script src="./db.js?v=1.4.1"></script>
+  <script src="./ui-diary.js?v=1.4.1"></script>
+  <script src="./excel.js?v=1.4.1"></script>
+  <script src="./app.js?v=1.4.1"></script>
 </body>
 </html>

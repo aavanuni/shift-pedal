@@ -108,15 +108,21 @@ const DiaryUI = {
       };
     }
 
-    // Кнопка "Развернуть все" дни в аккордеоне
+    // Кнопка "Развернуть все / Свернуть все" дни в аккордеоне
     const expAllBtn = document.getElementById('expandAllDaysBtn');
     if (expAllBtn) {
       expAllBtn.onclick = () => {
+        const proj = ShiftDB.getActiveProject();
+        const allDates = [...new Set(this.getFilteredEntries(proj).map(e => e.date))];
         this.expandAllDays = !this.expandAllDays;
-        if (!this.expandAllDays) {
+        if (this.expandAllDays) {
           this.collapsedDates.clear();
+          allDates.forEach(d => this.expandedDates.add(d));
+        } else {
+          this.expandedDates.clear();
+          allDates.forEach(d => this.collapsedDates.add(d));
         }
-        expAllBtn.textContent = this.expandAllDays ? 'Свернуть прошлые' : 'Развернуть все';
+        expAllBtn.textContent = this.expandAllDays ? 'Свернуть все' : 'Развернуть все';
         this.render();
       };
     }
@@ -219,7 +225,7 @@ const DiaryUI = {
   },
 
   isDayOpen(dateStr, defaultOpenDate) {
-    if (this.expandAllDays || this.isFilterActive()) return true;
+    if (this.isFilterActive()) return true;
     if (this.collapsedDates.has(dateStr)) return false;
     return dateStr === defaultOpenDate || this.expandedDates.has(dateStr);
   },
@@ -260,7 +266,6 @@ const DiaryUI = {
     }
 
     if (field === 'formatPreset') {
-      // Значения вида: ad_day, ad_night, cinema_day, cinema_night, ad_scout, cinema_scout
       const [cat, mode] = String(rawValue).split('_');
       entry.category = cat === 'cinema' ? 'cinema' : 'ad';
       if (mode === 'scout') {
@@ -273,7 +278,6 @@ const DiaryUI = {
         const defTimes = ShiftCalc.getDefaultTimes(entry.category, entry.timeOfDay);
         entry.shiftHours = defTimes.shiftHours;
       }
-      // Подтягиваем актуальную ставку из прайса проекта (или персональную)
       const person = ShiftDB.state.people.find(p => p.id === entry.personId);
       const rates = person
         ? ShiftDB.getPersonRates(person, proj)
@@ -304,7 +308,6 @@ const DiaryUI = {
       entry.comment = String(rawValue || '').trim();
     }
 
-    // Пересчитываем всю цепочку проекта (разрывы от endISO, 7-е дни и суммы)
     ShiftDB.recalculateProjectChain(proj.id);
     ShiftDB.save();
     App.refreshAll();
@@ -320,6 +323,13 @@ const DiaryUI = {
     const container = document.getElementById('diaryAccordion');
     const summaryEl = document.getElementById('projectSummary');
     if (!container) return;
+
+    const savedWinY = window.scrollY;
+    const savedScrollLeft = new Map();
+    container.querySelectorAll('.day-accordion-block[data-date]').forEach(blk => {
+      const wrap = blk.querySelector('.diary-sticky-wrap');
+      if (wrap) savedScrollLeft.set(blk.dataset.date, wrap.scrollLeft);
+    });
 
     const roleRankMap = this.getRoleRankMap(proj);
 
@@ -375,11 +385,13 @@ const DiaryUI = {
       `;
 
       if (!isOpen) {
-        return `<div class="day-accordion-block">${headerHtml}</div>`;
+        return `<div class="day-accordion-block" data-date="${dateStr}">${headerHtml}</div>`;
       }
 
       const rowsHtml = group.items.map(e => {
-        const safeName = this.escapeHtml(e.personName);
+        const personRef = ShiftDB.state.people.find(p => p.id === e.personId);
+        const showStar = !e.isRental && (e.nameEdited || (personRef && personRef.nameEdited) || !personRef);
+        const safeName = this.escapeHtml(e.personName) + (showStar ? '<span title="Имя изменено или сотрудник удалён из базы">*</span>' : '');
         const safeRole = this.escapeHtml(e.roleName);
         const safeComment = this.escapeHtml(e.comment || '');
 
@@ -430,10 +442,10 @@ const DiaryUI = {
             </td>
             <td>
               <select class="inline-select" onchange="DiaryUI.updateEntryInline('${e.id}','formatPreset',this.value)">
-                <option value="ad_day" ${currFmt === 'ad_day' ? 'selected' : ''}>Рекл День (10ч)</option>
-                <option value="ad_night" ${currFmt === 'ad_night' ? 'selected' : ''}>Рекл Ночь (9ч)</option>
-                <option value="cinema_day" ${currFmt === 'cinema_day' ? 'selected' : ''}>Кино День (12ч)</option>
-                <option value="cinema_night" ${currFmt === 'cinema_night' ? 'selected' : ''}>Кино Ночь (11ч)</option>
+                <option value="ad_day" ${currFmt === 'ad_day' ? 'selected' : ''}>Рекл (10ч)</option>
+                <option value="ad_night" ${currFmt === 'ad_night' ? 'selected' : ''}>Рекл (9ч)</option>
+                <option value="cinema_day" ${currFmt === 'cinema_day' ? 'selected' : ''}>Кино (12ч)</option>
+                <option value="cinema_night" ${currFmt === 'cinema_night' ? 'selected' : ''}>Кино (11ч)</option>
                 <option value="ad_scout" ${currFmt === 'ad_scout' ? 'selected' : ''}>Скаут Рекл</option>
                 <option value="cinema_scout" ${currFmt === 'cinema_scout' ? 'selected' : ''}>Скаут Кино</option>
               </select>
@@ -486,7 +498,7 @@ const DiaryUI = {
       }).join('');
 
       return `
-        <div class="day-accordion-block">
+        <div class="day-accordion-block" data-date="${dateStr}">
           ${headerHtml}
           <div class="table-wrap diary-sticky-wrap">
             <table class="diary-live-table">
@@ -514,5 +526,12 @@ const DiaryUI = {
     });
 
     container.innerHTML = blocksHtml.join('');
+
+    container.querySelectorAll('.day-accordion-block[data-date]').forEach(blk => {
+      const left = savedScrollLeft.get(blk.dataset.date);
+      const wrap = blk.querySelector('.diary-sticky-wrap');
+      if (wrap && left) wrap.scrollLeft = left;
+    });
+    window.scrollTo(0, savedWinY);
   }
 };

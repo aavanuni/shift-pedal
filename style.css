@@ -32,9 +32,13 @@ button, label, input, select {
 .pedal-chassis { max-width: 980px; margin: 0 auto; padding: 12px; }
 
 .top-bar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
   display: flex; justify-content: space-between; align-items: center;
   flex-wrap: wrap; gap: 10px; background: #1D2024; padding: 10px 14px;
   border-radius: 10px; border: 1px solid #32363E; margin-bottom: 12px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
 }
 
 .brand { display: flex; align-items: center; gap: 10px; }
@@ -387,8 +391,8 @@ th { background: #E6EBEB; font-weight: 700; white-space: nowrap; font-size: 12px
 .day7-tag { background: var(--led-red); color: #FFF; padding: 1px 4px; border-radius: 3px; font-size: 10px; font-weight: 800; }
 .badge-prr { background: #334155; color: #FFF; padding: 3px 6px; border-radius: 4px; font-size: 11px; font-weight: 700; }
 
-.inline-select { padding: 4px 5px !important; font-size: 12px !important; width: 122px !important; }
-.inline-time { padding: 4px 4px !important; font-size: 12px !important; width: 76px !important; text-align: center; }
+.inline-select { padding: 4px 5px !important; font-size: 12px !important; width: 92px !important; }
+.inline-time { padding: 4px 4px !important; font-size: 12px !important; width: 52px !important; text-align: center; }
 .inline-num-sm { padding: 4px 4px !important; font-size: 12px !important; width: 52px !important; text-align: center; }
 .inline-num-money { padding: 4px 4px !important; font-size: 12px !important; width: 66px !important; text-align: right; }
 .inline-comment { padding: 4px 6px !important; font-size: 12px !important; width: 130px !important; }
@@ -441,6 +445,7 @@ th { background: #E6EBEB; font-weight: 700; white-space: nowrap; font-size: 12px
 .hidden { display: none !important; }
 
 @media (max-width: 720px) {
+  .top-bar { padding: 7px 10px; gap: 6px; }
   .project-row { grid-template-columns: 1fr 1fr; }
   .time-pot-row { grid-template-columns: 1fr; }
   .diary-filter-bar { grid-template-columns: 1fr 1fr; }

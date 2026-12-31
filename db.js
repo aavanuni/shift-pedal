@@ -1,3 +1,156 @@
+const ShiftLocalStorage = {
+  DB_NAME: 'shift_amp_idb_v1',
+  STORE_NAME: 'kv',
+  DATA_KEY: 'state_backup',
+  HANDLE_KEY: 'linked_file_handle',
+  dbPromise: null,
+  fileHandle: null,
+  lastFileSyncAt: null,
+  onStatusChange: null,
+
+  openDB() {
+    if (this.dbPromise) return this.dbPromise;
+    this.dbPromise = new Promise((resolve) => {
+      if (!('indexedDB' in window)) return resolve(null);
+      try {
+        const req = indexedDB.open(this.DB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(this.STORE_NAME)) {
+            db.createObjectStore(this.STORE_NAME);
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+        req.onblocked = () => resolve(null);
+      } catch (e) {
+        resolve(null);
+      }
+    });
+    return this.dbPromise;
+  },
+
+  async idbGet(key) {
+    const db = await this.openDB();
+    if (!db) return null;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(this.STORE_NAME, 'readonly');
+        const req = tx.objectStore(this.STORE_NAME).get(key);
+        req.onsuccess = () => resolve(req.result ?? null);
+        req.onerror = () => resolve(null);
+      } catch (e) {
+        resolve(null);
+      }
+    });
+  },
+
+  async idbSet(key, val) {
+    const db = await this.openDB();
+    if (!db) return false;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(this.STORE_NAME, 'readwrite');
+        tx.objectStore(this.STORE_NAME).put(val, key);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      } catch (e) {
+        resolve(false);
+      }
+    });
+  },
+
+  async initHandle() {
+    const saved = await this.idbGet(this.HANDLE_KEY);
+    if (saved) {
+      this.fileHandle = saved;
+      this.notify();
+    }
+  },
+
+  canAutoWriteFile() {
+    if (typeof window.showSaveFilePicker !== 'function') return false;
+    const ua = navigator.userAgent || '';
+    const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+    const isSafari = /Safari/i.test(ua) && !/Chrome|Chromium|Edg|OPR|YaBrowser/i.test(ua);
+    return !isMobile && !isSafari;
+  },
+
+  async linkFile(stateObj) {
+    if (!this.canAutoWriteFile()) return { ok: false, reason: 'unsupported' };
+    try {
+      const handle = await window.showSaveFilePicker({
+        suggestedName: 'shift_amp_diary.json',
+        types: [{
+          description: 'SHIFT-AMP JSON база',
+          accept: { 'application/json': ['.json'] }
+        }]
+      });
+      this.fileHandle = handle;
+      await this.idbSet(this.HANDLE_KEY, handle);
+      const written = await this.writeToLinkedFile(stateObj, true);
+      this.notify();
+      return { ok: written, name: handle.name };
+    } catch (e) {
+      return { ok: false, reason: e && e.name === 'AbortError' ? 'abort' : 'error' };
+    }
+  },
+
+  async unlinkFile() {
+    this.fileHandle = null;
+    this.lastFileSyncAt = null;
+    await this.idbSet(this.HANDLE_KEY, null);
+    this.notify();
+  },
+
+  async writeToLinkedFile(stateObj, askPermission = false) {
+    if (!this.fileHandle) return false;
+    try {
+      let perm = await this.fileHandle.queryPermission({ mode: 'readwrite' });
+      if (perm !== 'granted' && askPermission) {
+        perm = await this.fileHandle.requestPermission({ mode: 'readwrite' });
+      }
+      if (perm !== 'granted') {
+        this.notify();
+        return false;
+      }
+      const writable = await this.fileHandle.createWritable();
+      await writable.write(JSON.stringify(stateObj, null, 2));
+      await writable.close();
+      this.lastFileSyncAt = new Date();
+      this.notify();
+      return true;
+    } catch (e) {
+      this.notify();
+      return false;
+    }
+  },
+
+  async shareFile(stateObj, filename) {
+    const json = JSON.stringify(stateObj, null, 2);
+    const file = new File([json], filename, { type: 'application/json' });
+    if (navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
+      try {
+        await navigator.share({
+          files: [file],
+          title: 'SHIFT-AMP Бэкап',
+          text: 'Резервная копия дневника смен SHIFT-AMP'
+        });
+        return true;
+      } catch (e) {
+        if (e && e.name === 'AbortError') return true;
+      }
+    }
+    return false;
+  },
+
+  notify() {
+    if (typeof this.onStatusChange === 'function') {
+      this.onStatusChange();
+    }
+  }
+};
+
 const ShiftDB = {
   KEY_PRIMARY: 'shift_amp_primary_v2',
   KEY_SHADOW: 'shift_amp_shadow_v2',
@@ -51,7 +204,7 @@ const ShiftDB = {
   createDefaultState() {
     const projId = 'proj_' + Date.now();
     return {
-      version: '1.3.1',
+      version: '1.4.0',
       dirtyBackup: false,
       activeProjectId: projId,
       roles: this.defaultRoles(),
@@ -63,7 +216,6 @@ const ShiftDB = {
     };
   },
 
-  // --- ИСТОРИЯ ДЕЙСТВИЙ (UNDO / REDO В RAM + SESSIONSTORAGE С АВТООЧИСТКОЙ) ---
   loadHistoryFromSession() {
     try {
       const u = sessionStorage.getItem(this.KEY_UNDO_SESSION);
@@ -157,7 +309,6 @@ const ShiftDB = {
     }
   },
 
-  // Мягкая миграция старых проектов и .json-бэкапов + автопересчёт цепочки смен
   migrateState(parsed) {
     if (!parsed || typeof parsed !== 'object' || !parsed.projects || typeof parsed.projects !== 'object') {
       return this.createDefaultState();
@@ -171,6 +322,10 @@ const ShiftDB = {
       : this.defaultExtras();
 
     if (!Array.isArray(parsed.people)) parsed.people = [];
+    parsed.people.forEach(person => {
+      if (person && typeof person.nameEdited !== 'boolean') person.nameEdited = false;
+    });
+
     parsed.roles = this.cloneData(fallbackRoles);
     parsed.extras = this.cloneData(fallbackExtras);
 
@@ -217,7 +372,7 @@ const ShiftDB = {
       parsed.activeProjectId = Object.keys(parsed.projects)[0];
     }
 
-    parsed.version = '1.3.1';
+    parsed.version = '1.4.0';
     this.state = parsed;
 
     if (typeof ShiftCalc !== 'undefined') {
@@ -260,6 +415,27 @@ const ShiftDB = {
     return this.state;
   },
 
+  async syncFromIndexedDB() {
+    try {
+      await ShiftLocalStorage.initHandle();
+      const idbRaw = await ShiftLocalStorage.idbGet(ShiftLocalStorage.DATA_KEY);
+      if (idbRaw && typeof idbRaw === 'string') {
+        const idbParsed = JSON.parse(idbRaw);
+        const idbHasData = (idbParsed.people && idbParsed.people.length > 0) ||
+          Object.values(idbParsed.projects || {}).some(p => p.entries && p.entries.length > 0);
+        if (this.isEmpty() && idbHasData) {
+          this.state = this.migrateState(idbParsed);
+          this.save(false);
+          return true;
+        }
+      }
+      if (this.state) {
+        await ShiftLocalStorage.idbSet(ShiftLocalStorage.DATA_KEY, JSON.stringify(this.state));
+      }
+    } catch (e) {}
+    return false;
+  },
+
   importStateFromBackup(parsed) {
     this.clearHistory();
     this.cleanupLegacyStorage();
@@ -283,9 +459,12 @@ const ShiftDB = {
       try {
         localStorage.setItem(this.KEY_PRIMARY, json);
       } catch (err) {
-        // В Safari Private Browsing или при исчерпании квоты домена продолжаем работу в RAM без всплывающих ошибок
         console.warn('ShiftDB: localStorage недоступен, работа в оперативной памяти', err);
       }
+    }
+    ShiftLocalStorage.idbSet(ShiftLocalStorage.DATA_KEY, json);
+    if (ShiftLocalStorage.fileHandle) {
+      ShiftLocalStorage.writeToLinkedFile(this.state, false);
     }
   },
 
@@ -406,5 +585,53 @@ const ShiftDB = {
   markBackupClean() {
     this.state.dirtyBackup = false;
     this.save(false);
+  },
+
+  async restoreFromIndexedDBIfNeeded() {
+    ShiftLocalStorage.onStatusChange = () => {
+      if (typeof App !== 'undefined' && typeof App.updateLocalFileUI === 'function') {
+        App.updateLocalFileUI();
+      }
+    };
+    return await this.syncFromIndexedDB();
+  },
+
+  getLinkedFileStatus() {
+    const supported = ShiftLocalStorage.canAutoWriteFile();
+    const linked = !!ShiftLocalStorage.fileHandle;
+    const fileName = linked ? (ShiftLocalStorage.fileHandle.name || 'shift_amp_diary.json') : '';
+    const lastSync = ShiftLocalStorage.lastFileSyncAt
+      ? ShiftLocalStorage.lastFileSyncAt.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
+      : '';
+    return { supported, linked, fileName, lastSync };
+  },
+
+  async linkLocalFile() {
+    const res = await ShiftLocalStorage.linkFile(this.state);
+    if (res && res.ok) {
+      return { ok: true, fileName: res.name || 'shift_amp_diary.json' };
+    }
+    if (res && res.reason === 'unsupported') {
+      return { ok: false, error: 'Браузер не поддерживает прямую автозапись файла на диск.' };
+    }
+    if (res && res.reason === 'error') {
+      return { ok: false, error: 'Не удалось привязать файл. Попробуйте выбрать другую папку.' };
+    }
+    return { ok: false };
+  },
+
+  async syncToLinkedFile(askPermission = true) {
+    const ok = await ShiftLocalStorage.writeToLinkedFile(this.state, askPermission);
+    return ok ? { ok: true } : { ok: false, error: 'Нет разрешения на запись в файл. Нажмите «Сменить файл».' };
+  },
+
+  async unlinkLocalFile() {
+    await ShiftLocalStorage.unlinkFile();
+  },
+
+  async shareBackupFile(filename) {
+    const shared = await ShiftLocalStorage.shareFile(this.state, filename);
+    return shared ? { ok: true } : { ok: false, fallback: true };
   }
 };
+

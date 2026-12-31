@@ -1,16 +1,16 @@
-const CACHE_NAME = 'shift-amp-v1.3.1';
+const CACHE_NAME = 'shift-amp-v1.4.1';
 const ASSETS = [
     './',
     './index.html',
-    './style.css?v=1.3.1',
-    './app.js?v=1.3.1',
-    './calc.js?v=1.3.1',
-    './db.js?v=1.3.1',
-    './ui-diary.js?v=1.3.1',
-    './excel.js?v=1.3.1',
+    './style.css?v=1.4.1',
+    './app.js?v=1.4.1',
+    './calc.js?v=1.4.1',
+    './db.js?v=1.4.1',
+    './ui-diary.js?v=1.4.1',
+    './excel.js?v=1.4.1',
     './xlsx.full.min.js?v=1.2.1',
-    './manifest.json?v=1.3.1',
-    './icon.png?v=1.3.1'
+    './manifest.json?v=1.4.1',
+    './icon.png?v=1.4.1'
 ];
 
 self.addEventListener('install', (event) => {
