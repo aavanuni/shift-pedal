@@ -73,7 +73,7 @@ const App = {
         refreshing = true;
         window.location.reload();
       });
-      navigator.serviceWorker.register('./sw.js?v=1.4.1').catch(() => {});
+      navigator.serviceWorker.register('./sw.js?v=1.4.2').catch(() => {});
     }
   },
 
