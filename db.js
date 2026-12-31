@@ -478,6 +478,7 @@ const ShiftDB = {
   resetAll() {
     this.clearHistory();
     this.cleanupLegacyStorage();
+    ShiftLocalStorage.unlinkFile();
     try {
       localStorage.removeItem(this.KEY_PRIMARY);
     } catch (e) {}
